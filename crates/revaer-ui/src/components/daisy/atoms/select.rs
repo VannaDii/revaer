@@ -10,6 +10,12 @@ pub struct SelectProps {
     #[prop_or_default]
     pub placeholder: Option<AttrValue>,
     #[prop_or_default]
+    pub id: Option<AttrValue>,
+    #[prop_or_default]
+    pub name: Option<AttrValue>,
+    #[prop_or_default]
+    pub aria_label: Option<AttrValue>,
+    #[prop_or_default]
     pub tone: Option<DaisyColor>,
     #[prop_or(DaisySize::Md)]
     pub size: DaisySize,
@@ -44,6 +50,9 @@ pub fn select(props: &SelectProps) -> Html {
                 classes
             }}
             value={props.value.clone()}
+            id={props.id.clone()}
+            name={props.name.clone()}
+            aria-label={props.aria_label.clone()}
             disabled={props.disabled}
             onchange={onchange}
         >
