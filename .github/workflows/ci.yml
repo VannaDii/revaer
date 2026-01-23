@@ -1,7 +1,6 @@
 name: CI
 
 on:
-  pull_request:
   push:
     branches: [main]
     tags:
@@ -17,7 +16,7 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
-  RUST_TOOLCHAIN: 1.91.0
+  NODE_VERSION: 24
 
 jobs:
   # Quick formatting check that can run in parallel
@@ -26,11 +25,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@master
+      - uses: ./.github/actions/setup-revaer
         with:
-          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          toolchain: ${{ vars.RUST_TOOLCHAIN_VERSION }}
           components: rustfmt
-      - uses: taiki-e/install-action@just
 
       - name: Format
         run: just fmt
@@ -40,16 +38,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@master
+      - uses: ./.github/actions/setup-revaer
         with:
-          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          toolchain: ${{ vars.RUST_TOOLCHAIN_VERSION }}
           components: clippy
-      - uses: taiki-e/install-action@just
-
-      - name: Install native libtorrent dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libtorrent-rasterbar-dev pkg-config
+          apt-profile: base
 
       - name: Lint
         run: just lint
@@ -59,15 +52,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@master
+      - uses: ./.github/actions/setup-revaer
         with:
-          toolchain: ${{ env.RUST_TOOLCHAIN }}
-      - uses: taiki-e/install-action@just
-
-      - name: Install native libtorrent dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libtorrent-rasterbar-dev pkg-config
+          toolchain: ${{ vars.RUST_TOOLCHAIN_VERSION }}
+          apt-profile: base
 
       - name: Check
         run: just check
@@ -76,8 +64,8 @@ jobs:
     name: Check Coverage
     runs-on: ubuntu-latest
     env:
-      REVAER_TEST_DATABASE_URL: postgres://revaer:revaer@localhost:5432/revaer
-      DATABASE_URL: postgres://revaer:revaer@localhost:5432/revaer
+      REVAER_TEST_DATABASE_URL: ${{ vars.REVAER_DATABASE_URL}}
+      DATABASE_URL: ${{ vars.REVAER_DATABASE_URL}}
     services:
       postgres:
         image: postgres:16-alpine
@@ -94,15 +82,10 @@ jobs:
           - 5432:5432
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@master
+      - uses: ./.github/actions/setup-revaer
         with:
-          toolchain: ${{ env.RUST_TOOLCHAIN }}
-      - uses: taiki-e/install-action@just
-
-      - name: Install native libtorrent dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libtorrent-rasterbar-dev pkg-config libpq-dev postgresql-client
+          toolchain: ${{ vars.RUST_TOOLCHAIN_VERSION }}
+          apt-profile: db
 
       - name: Run migrations
         env:
@@ -116,8 +99,8 @@ jobs:
     name: Run Tests
     runs-on: ubuntu-latest
     env:
-      REVAER_TEST_DATABASE_URL: postgres://revaer:revaer@localhost:5432/revaer
-      DATABASE_URL: postgres://revaer:revaer@localhost:5432/revaer
+      REVAER_TEST_DATABASE_URL: ${{ vars.REVAER_DATABASE_URL}}
+      DATABASE_URL: ${{ vars.REVAER_DATABASE_URL}}
     services:
       postgres:
         image: postgres:16-alpine
@@ -134,15 +117,10 @@ jobs:
           - 5432:5432
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@master
+      - uses: ./.github/actions/setup-revaer
         with:
-          toolchain: ${{ env.RUST_TOOLCHAIN }}
-      - uses: taiki-e/install-action@just
-
-      - name: Install native libtorrent dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libtorrent-rasterbar-dev pkg-config libpq-dev postgresql-client
+          toolchain: ${{ vars.RUST_TOOLCHAIN_VERSION }}
+          apt-profile: db
 
       - name: Run migrations
         env:
@@ -160,15 +138,10 @@ jobs:
       DOCKER_HOST: unix:///var/run/docker.sock
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@master
+      - uses: ./.github/actions/setup-revaer
         with:
-          toolchain: ${{ env.RUST_TOOLCHAIN }}
-      - uses: taiki-e/install-action@just
-
-      - name: Install native libtorrent dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libtorrent-rasterbar-dev pkg-config
+          toolchain: ${{ vars.RUST_TOOLCHAIN_VERSION }}
+          apt-profile: base
 
       - name: Native integration tests
         run: just test-native
@@ -177,8 +150,8 @@ jobs:
     name: Feature Matrix
     runs-on: ubuntu-latest
     env:
-      REVAER_TEST_DATABASE_URL: postgres://revaer:revaer@localhost:5432/revaer
-      DATABASE_URL: postgres://revaer:revaer@localhost:5432/revaer
+      REVAER_TEST_DATABASE_URL: ${{ vars.REVAER_DATABASE_URL}}
+      DATABASE_URL: ${{ vars.REVAER_DATABASE_URL}}
     services:
       postgres:
         image: postgres:16-alpine
@@ -195,15 +168,10 @@ jobs:
           - 5432:5432
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@master
+      - uses: ./.github/actions/setup-revaer
         with:
-          toolchain: ${{ env.RUST_TOOLCHAIN }}
-      - uses: taiki-e/install-action@just
-
-      - name: Install native libtorrent dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libtorrent-rasterbar-dev pkg-config libpq-dev postgresql-client
+          toolchain: ${{ vars.RUST_TOOLCHAIN_VERSION }}
+          apt-profile: db
 
       - name: Run migrations
         env:
@@ -221,8 +189,8 @@ jobs:
       E2E_BASE_URL: http://localhost:8080
       E2E_DB_ADMIN_URL: postgres://revaer:revaer@localhost:5432/postgres
       E2E_SKIP_DB_START: "1"
-      REVAER_TEST_DATABASE_URL: postgres://revaer:revaer@localhost:5432/revaer
-      DATABASE_URL: postgres://revaer:revaer@localhost:5432/revaer
+      REVAER_TEST_DATABASE_URL: ${{ vars.REVAER_DATABASE_URL}}
+      DATABASE_URL: ${{ vars.REVAER_DATABASE_URL}}
     services:
       postgres:
         image: postgres:16-alpine
@@ -239,18 +207,11 @@ jobs:
           - 5432:5432
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@master
+      - uses: ./.github/actions/setup-revaer
         with:
-          toolchain: ${{ env.RUST_TOOLCHAIN }}
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-      - uses: taiki-e/install-action@just
-
-      - name: Install native libtorrent dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libtorrent-rasterbar-dev pkg-config libpq-dev postgresql-client
+          toolchain: ${{ vars.RUST_TOOLCHAIN_VERSION }}
+          node-version: ${{ env.NODE_VERSION }}
+          apt-profile: db
 
       - name: UI E2E
         run: just ui-e2e
@@ -275,15 +236,10 @@ jobs:
       ]
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@master
+      - uses: ./.github/actions/setup-revaer
         with:
-          toolchain: ${{ env.RUST_TOOLCHAIN }}
-      - uses: taiki-e/install-action@just
-
-      - name: Install native libtorrent dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libtorrent-rasterbar-dev pkg-config
+          toolchain: ${{ vars.RUST_TOOLCHAIN_VERSION }}
+          apt-profile: base
 
       - name: Build release
         run: just build-release
@@ -293,10 +249,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@master
+      - uses: ./.github/actions/setup-revaer
         with:
-          toolchain: ${{ env.RUST_TOOLCHAIN }}
-      - uses: taiki-e/install-action@just
+          toolchain: ${{ vars.RUST_TOOLCHAIN_VERSION }}
 
       - name: Audit
         run: just audit
@@ -306,10 +261,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@master
+      - uses: ./.github/actions/setup-revaer
         with:
-          toolchain: ${{ env.RUST_TOOLCHAIN }}
-      - uses: taiki-e/install-action@just
+          toolchain: ${{ vars.RUST_TOOLCHAIN_VERSION }}
 
       - name: Deny
         run: just deny
@@ -319,15 +273,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@master
+      - uses: ./.github/actions/setup-revaer
         with:
-          toolchain: ${{ env.RUST_TOOLCHAIN }}
-      - uses: taiki-e/install-action@just
-
-      - name: Install native libtorrent dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libtorrent-rasterbar-dev pkg-config
+          toolchain: ${{ vars.RUST_TOOLCHAIN_VERSION }}
+          apt-profile: base
 
       - name: Unused Deps
         run: just udeps
