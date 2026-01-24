@@ -65,6 +65,12 @@ function assertCoverage(label: string, required: Set<string>, covered: Set<strin
 export default async function globalTeardown(): Promise<void> {
   await cleanupE2EState();
 
+  const shardTotalRaw = process.env.PLAYWRIGHT_SHARD_TOTAL;
+  const shardTotal = shardTotalRaw ? Number.parseInt(shardTotalRaw, 10) : 1;
+  if (Number.isFinite(shardTotal) && shardTotal > 1) {
+    return;
+  }
+
   const root = repoRoot();
   const resultsDir = path.join(root, 'tests', 'test-results');
 
