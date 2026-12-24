@@ -13,7 +13,7 @@ authors.workspace = true
 anyhow.workspace = true
 sqlx.workspace = true
 # Await rollback after a failed commit using the already-resolved driver API.
-sqlx-core = { version = "=0.9.0", default-features = false }
+sqlx-core = { version = "=0.9.1", default-features = false }
 tokio.workspace = true
 url = "2.5"
 

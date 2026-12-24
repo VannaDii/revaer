@@ -317,20 +317,12 @@ def test_lint_checks_real_compilation_and_rejects_production_panics(workspace: C
         LanguageLint.run(workspace)
 
 
-def test_license_report_is_real_json_and_ignores_fail_closed(workspace: Context) -> None:
-    from revaer_tooling.tasks.build import Audit, Deny, Licenses
+def test_license_report_is_real_json(workspace: Context) -> None:
+    from revaer_tooling.tasks.build import Licenses
 
     Licenses.run(workspace)
     report = json.loads((workspace.root / "artifacts/licenses.json").read_text())
     assert report
-    (workspace.root / "deny.toml").write_text("[advisories]\nignore = []\n")
-    (workspace.root / ".secignore").write_text("# documented format\nRUSTSEC-0000-0000\n")
-    with pytest.raises(ToolingError, match="Advisory ignores"):
-        Audit.run(workspace)
-    (workspace.root / ".secignore").write_text("")
-    (workspace.root / "deny.toml").write_text('[advisories]\nignore = ["RUSTSEC-0000-0000"]\n')
-    with pytest.raises(ToolingError, match="Advisory ignores"):
-        Deny.run(workspace)
 
 
 def test_release_uses_cargos_configured_target_directory(

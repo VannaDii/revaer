@@ -1,7 +1,10 @@
 # cargo-deny configuration aligned with the Phase One licensing policy.
 
 [advisories]
-ignore = []
+# rv policy, rv audit and rv deny fail after the expiry date (UTC), at most 90 days out.
+ignore = [
+    { id = "RUSTSEC-2026-0543", reason = "ADR 593: chrono is unmaintained and has no fixed release; expires 2027-03-24" },
+]
 
 [licenses]
 allow = [

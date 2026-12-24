@@ -1,6 +1,4 @@
+# deny.toml holds the only advisory exceptions; rv audit passes them to cargo-audit.
+# Keep this file: without it, cargo-audit reads the one in the user's Cargo home.
 [advisories]
-ignore = [
-    # sqlx currently enables the mysql feature which depends on rsa 0.9.8.
-    # Phase One follow-up: drop the mysql feature or upgrade once sqlx ships a fix.
-    "RUSTSEC-2023-0071",
-]
+ignore = []

@@ -364,3 +364,4 @@
     -   [481: Warning-free validation tools](adr/481-warning-free-validation-tools.md)
 
     -   [592: Python tooling](adr/592-python-tooling.md)
+    -   [593: Expiring advisory exceptions](adr/593-expiring-advisory-exceptions.md)

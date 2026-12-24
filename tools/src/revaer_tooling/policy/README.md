@@ -12,7 +12,7 @@ Task wiring is implemented; workflow conversion is tracked in the
 | --- | --- |
 | `formats.py` | YAML syntax trees and Java properties without ambiguous keys, aliases, merges, or hidden overrides. |
 | `isolation.py` | Reject filesystem loopback/device provisioning and privileged device access in runtime adapters and workflows; permit ordinary IPC and filesystem observations. |
-| `advisories.py` | Empty advisory-ignore inputs; malformed or absent required policy fails. |
+| `advisories.py` | Advisory exceptions in `deny.toml` with a reason and an expiry at most 90 days out; other ignore inputs exist and stay empty; malformed or absent policy fails. |
 | `sonar.py` | Exact scanner property allowlist, complete authored source inventory, analyzer classification, and the empty test-scope sentinel. |
 | `workflows.py` | Action pins, safe single-command steps, job dependencies, conditions, permissions, and bounded timeouts. |
 | `contracts.py` | Shared structured comparisons for named jobs, command arguments, ordering, and artifacts. |
@@ -33,7 +33,7 @@ runs that complete policy before Python lint/types and both Rust Clippy passes.
 The CLI injects the actual command registry, so workflow commands must resolve
 to a shipped task rather than a second hard-coded command list.
 
-Direct `rv audit` and `rv deny` calls also validate the empty advisory policies.
+Direct `rv audit` and `rv deny` calls also validate the advisory exceptions.
 Direct `rv sonar-scan` validates the exact properties and full source inventory
 before invoking the scanner. It invalidates old scanner success evidence first,
 including when configuration validation fails. The Sonar sentinel must be the
@@ -71,6 +71,6 @@ results under `always()`.
 
 `rv tooling-check` runs independent mutations for these conditions in
 `test_workflow_contracts.py`; it replaces the old standalone stack-contract test
-recipe. The original advisory exception cases also run there through
-`test_policy_tasks.py`, exercising policy, audit and deny entry points. No
+recipe. The advisory exception cases also run there through
+`test_advisory_policy.py`, exercising policy, audit and deny entry points. No
 separate public command is needed for these internal regression suites.

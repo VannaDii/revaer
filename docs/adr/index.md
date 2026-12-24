@@ -345,3 +345,4 @@
 -   [481](481-warning-free-validation-tools.md) – Warning-free validation tools
 
 -   [592](592-python-tooling.md) – Python development and automation tooling
+-   [593](593-expiring-advisory-exceptions.md) – Expiring advisory exceptions

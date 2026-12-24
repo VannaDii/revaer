@@ -3,7 +3,6 @@
 from pathlib import Path
 
 import pytest
-from revaer_tooling.policy.advisories import advisory_findings
 from revaer_tooling.policy.sonar import SBOM_PATH, production_source, sonar_findings, vendor_source
 
 INVENTORY = (
@@ -203,19 +202,6 @@ def test_missing_properties_and_nonempty_sentinel_fail(sonar: str) -> None:
         assert any(
             ".sonar-test-scope" in error for error in sonar_findings(sonar, INVENTORY, sentinel)
         )
-
-
-def test_advisory_lists_must_exist_and_be_empty() -> None:
-    assert not advisory_findings("", "[advisories]\nignore = []\n")
-    assert advisory_findings("# no exception\n", "[advisories]\nignore = []\n")
-    for manifest in (
-        "",
-        "advisories = []",
-        "[advisories]\n",
-        "[advisories]\nignore = ['RUSTSEC-1']",
-        "invalid TOML",
-    ):
-        assert advisory_findings("", manifest)
 
 
 @pytest.mark.parametrize(

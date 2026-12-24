@@ -8,8 +8,7 @@ import pytest
 from revaer_tooling.cli import make_context
 from revaer_tooling.context import Options
 from revaer_tooling.errors import ToolingError
-from revaer_tooling.tasks.build import Audit, Deny
-from revaer_tooling.tasks.policy import AdvisoryPolicy, SourcePolicy, rust_findings
+from revaer_tooling.tasks.policy import SourcePolicy, rust_findings
 from revaer_tooling.tasks.workflows import WorkflowPolicy
 
 
@@ -56,34 +55,6 @@ def test_workflow_task_reads_real_contract_inputs(
     contexts.write_text("only-one-context\n")
     with pytest.raises(ToolingError, match=r"required.*check|context"):
         WorkflowPolicy.run(context)
-
-
-@pytest.mark.parametrize(
-    ("secignore", "deny"),
-    [
-        ("RUSTSEC-2099-0001\n", "[advisories]\nignore = []\n"),
-        ("", '[advisories]\nignore = ["RUSTSEC-2099-0001"]\n'),
-        ("", "[advisories]\n"),
-    ],
-)
-@pytest.mark.parametrize("task", (AdvisoryPolicy, Audit, Deny))
-def test_direct_audit_entrypoints_share_exact_exception_policy(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    task: type[AdvisoryPolicy | Audit | Deny],
-    secignore: str,
-    deny: str,
-) -> None:
-    (tmp_path / ".git").mkdir()
-    (tmp_path / "tools/src/revaer_tooling").mkdir(parents=True)
-    (tmp_path / "tools/src/revaer_tooling/cli.py").touch()
-    (tmp_path / ".secignore").write_text(secignore)
-    # A missing key used to be treated as an empty ignore list. Reject it at
-    # the task boundary before invoking an external audit with weaker policy.
-    (tmp_path / "deny.toml").write_text(deny)
-    monkeypatch.chdir(tmp_path)
-    with pytest.raises(ToolingError, match="Advisory ignores are forbidden"):
-        task.run(make_context(Options()))
 
 
 def test_suppression_scan_includes_new_files_and_preserves_operational_boundaries(
