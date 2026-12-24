@@ -14,7 +14,6 @@ applyTo:
   - `crates/revaer-ui/tools/asset_sync/src/**`
   - `tests/**` excluding generated or installed dependencies
 - Generated or vendored paths are not first-party authored UI code:
-  - `crates/revaer-ui/ui_vendor/**`
   - `crates/revaer-ui/static/nexus/**`
   - `crates/revaer-ui/dist/**`
   - `crates/revaer-ui/dist-serve/**`
@@ -22,7 +21,7 @@ applyTo:
   - `tests/node_modules/**`
   - `.test-tmp/e2e/logs/**`
   - `.test-tmp/e2e/test-results/**`
-- Do not patch vendor code. Regenerate synchronized assets only for an authorized vendor ingestion or asset synchronization change. Vendor sources and synchronized Nexus assets follow the root Sonar exclusions; first-party UI code remains scanned.
+- Do not patch vendor code. The vendor package is not kept in this repository; change the committed Nexus assets only for an authorized asset change. Committed Nexus assets follow the root Sonar exclusions; first-party UI code remains scanned.
 - The authored-path inventory above defines analysis scope, not coverage targets. Apply Section 3 of `AGENTS.md` to production Rust/Yew WebAssembly. The asset tool retains functional checks without a production coverage target. UI specs, mock pages and synthetic JavaScript fixtures must test required behavior without becoming coverage targets.
 
 # UI Architecture
@@ -50,7 +49,7 @@ applyTo:
 - `asset_sync` must fail closed unless every required runtime SVG exists, runtime text is UTF-8, SVG files have a complete namespaced root envelope, and `crates/revaer-ui/static` contains no raster-extension assets.
 - `static/revaer-logo.svg` and `static/icons/app-icon.svg` must preserve the approved purple stylized-R composition and the `revaer-purple-gradient` and `revaer-r-silhouette` identifiers; do not substitute a wordmark, palette, or symbol during asset synchronization.
 - Keep emitted icon, logo, dashboard, and DataTables references rooted under `/static`; verify their targets in a Trunk release build rather than inferring paths from source layout.
-- Keep the served theme CSS and asset lock synchronized with the selected vendor source. Preserve UTF-8 and missing-reference asset-sync regression coverage.
+- Keep the asset lock synchronized with the committed theme CSS and JS. Preserve UTF-8 and missing-reference asset-sync regression coverage.
 - `rv check-assets` must compare `crates/revaer-ui/static/nexus` from the repository root after regeneration.
 - Keep legacy vendor-reference canonicalization in `asset_sync`, validate the UTF-8 served image set there, and make `rv check-assets` compare the complete repository-root `crates/revaer-ui/static/nexus/**` output.
 - CI E2E should use an explicit browser channel such as `E2E_BROWSER_CHANNEL=chrome` when the runner already provides that browser, so shards install Playwright dependencies without downloading redundant browser bundles. Keep CI video capture off for that path unless the Playwright ffmpeg bundle is installed.

@@ -135,7 +135,6 @@ name = "asset_sync"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "fs_extra",
  "sha2 0.10.9",
  "walkdir",
 ]

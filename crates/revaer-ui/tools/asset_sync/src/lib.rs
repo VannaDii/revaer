@@ -12,17 +12,17 @@
     rustdoc::bare_urls,
     missing_docs
 )]
-//! Sync Nexus vendor assets into the Revaer UI static directory.
+//! Validate and lock the committed Nexus runtime assets of the Revaer UI.
 //!
 //! # Design
 //! - Resolves the UI root relative to `CARGO_MANIFEST_DIR` so it can be run from any cwd.
-//! - Copies CSS and JS into `static/nexus`, replacing previous synced outputs.
+//! - Reads the CSS and JS committed under `static/nexus`; no vendor package is needed.
 //! - Validates required runtime SVGs, UTF-8 text, SVG structure, and canonical URLs.
 //! - Rejects raster extensions from the committed `static` runtime asset tree.
-//! - Validates the copied CSS for size and a `DaisyUI` marker before writing the lock file.
+//! - Validates the committed CSS for size and a `DaisyUI` marker before writing the lock file.
 //! - Emits a deterministic `ASSET_LOCK.txt` containing the CSS hash and directory stats.
 //!
-//! Failure modes include missing vendor or runtime inputs, copy errors, invalid CSS
+//! Failure modes include missing runtime inputs, invalid CSS
 //! or JavaScript contents, invalid runtime assets, or inability to write outputs
 //! and the lock file.
 
@@ -31,11 +31,9 @@ use std::fmt::{self, Display, Formatter};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use fs_extra::dir::CopyOptions;
 use sha2::{Digest, Sha256};
 use walkdir::WalkDir;
 
-const VENDOR_ROOT: &str = "ui_vendor/nexus-html@3.1.0";
 const STATIC_ROOT: &str = "static";
 const OUTPUT_ROOT: &str = "static/nexus";
 const MIN_CSS_BYTES: usize = 1024;
@@ -91,23 +89,14 @@ pub enum AssetSyncError {
         /// Underlying IO error.
         source: std::io::Error,
     },
-    /// A directory copy failed.
-    CopyFailed {
-        /// Copy source path.
-        from: PathBuf,
-        /// Copy destination path.
-        to: PathBuf,
-        /// Error message from the copy implementation.
-        message: String,
-    },
-    /// The copied CSS failed the sanity check.
+    /// The committed CSS failed the sanity check.
     CssInvalid {
         /// CSS path that failed validation.
         path: PathBuf,
         /// Reason the CSS was rejected.
         reason: String,
     },
-    /// The copied JavaScript failed canonicalization.
+    /// The committed JavaScript failed canonicalization.
     JsInvalid {
         /// JavaScript path that failed validation.
         path: PathBuf,
@@ -153,20 +142,14 @@ impl Display for AssetSyncError {
             Self::Io { path, source } => {
                 write!(formatter, "io error at {}: {source}", path.display())
             }
-            Self::CopyFailed { from, to, message } => write!(
-                formatter,
-                "copy failed from {} to {}: {message}",
-                from.display(),
-                to.display()
-            ),
             Self::CssInvalid { path, reason } => write!(
                 formatter,
-                "copied CSS failed validation at {}: {reason}",
+                "committed CSS failed validation at {}: {reason}",
                 path.display()
             ),
             Self::JsInvalid { path, reason } => write!(
                 formatter,
-                "copied JavaScript failed validation at {}: {reason}",
+                "committed JavaScript failed validation at {}: {reason}",
                 path.display()
             ),
             Self::RuntimeAssetInvalid { path, reason } => write!(
@@ -203,8 +186,8 @@ struct DirStats {
 /// Run the asset synchronization using the repository-relative paths.
 ///
 /// # Errors
-/// Returns an error if vendor or runtime inputs are missing, outputs cannot be
-/// written, or copied and committed runtime assets fail validation.
+/// Returns an error if runtime inputs are missing, the lock file cannot be
+/// written, or committed runtime assets fail validation.
 pub fn run() -> Result<(), AssetSyncError> {
     let ui_root = ui_root_dir()?;
     sync_assets(&ui_root)
@@ -222,23 +205,15 @@ fn ui_root_dir() -> Result<PathBuf, AssetSyncError> {
 }
 
 fn sync_assets(ui_root: &Path) -> Result<(), AssetSyncError> {
-    let vendor_css = ui_root.join(VENDOR_ROOT).join("html/assets/app.css");
-    let vendor_js = ui_root.join(VENDOR_ROOT).join("public/js");
-
-    ensure_file(&vendor_css)?;
-    ensure_dir(&vendor_js)?;
-
     let output_root = ui_root.join(OUTPUT_ROOT);
-    let output_assets = output_root.join("assets");
-    let output_css = output_assets.join("app.css");
+    let output_css = output_root.join("assets/app.css");
     let output_images = output_root.join("images");
     let output_js = output_root.join("js");
 
-    ensure_dir_exists(&output_assets)?;
+    ensure_file(&output_css)?;
     ensure_dir(&output_images)?;
+    ensure_dir(&output_js)?;
 
-    copy_file(&vendor_css, &output_css)?;
-    copy_dir(&vendor_js, &output_js)?;
     canonicalize_js_asset_references(&output_js)?;
 
     validate_css(&output_css)?;
@@ -279,53 +254,6 @@ fn ensure_dir(path: &Path) -> Result<(), AssetSyncError> {
             path: path.to_path_buf(),
         });
     }
-    Ok(())
-}
-
-fn ensure_dir_exists(path: &Path) -> Result<(), AssetSyncError> {
-    fs::create_dir_all(path).map_err(|source| AssetSyncError::Io {
-        path: path.to_path_buf(),
-        source,
-    })
-}
-
-fn copy_file(from: &Path, to: &Path) -> Result<(), AssetSyncError> {
-    if let Some(parent) = to.parent() {
-        ensure_dir_exists(parent)?;
-    }
-    fs::copy(from, to).map_err(|source| AssetSyncError::CopyFailed {
-        from: from.to_path_buf(),
-        to: to.to_path_buf(),
-        message: source.to_string(),
-    })?;
-    Ok(())
-}
-
-fn copy_dir(from: &Path, to: &Path) -> Result<(), AssetSyncError> {
-    if to.exists() {
-        if to.is_dir() {
-            fs::remove_dir_all(to).map_err(|source| AssetSyncError::Io {
-                path: to.to_path_buf(),
-                source,
-            })?;
-        } else {
-            fs::remove_file(to).map_err(|source| AssetSyncError::Io {
-                path: to.to_path_buf(),
-                source,
-            })?;
-        }
-    }
-    let parent = to.parent().ok_or_else(|| AssetSyncError::MissingPath {
-        path: to.to_path_buf(),
-    })?;
-    ensure_dir_exists(parent)?;
-    let mut options = CopyOptions::new();
-    options.overwrite = true;
-    fs_extra::dir::copy(from, parent, &options).map_err(|err| AssetSyncError::CopyFailed {
-        from: from.to_path_buf(),
-        to: parent.to_path_buf(),
-        message: err.to_string(),
-    })?;
     Ok(())
 }
 
@@ -625,7 +553,10 @@ fn write_lock(
     images: DirStats,
     js: DirStats,
 ) -> Result<(), AssetSyncError> {
-    ensure_dir_exists(output_root)?;
+    fs::create_dir_all(output_root).map_err(|source| AssetSyncError::Io {
+        path: output_root.to_path_buf(),
+        source,
+    })?;
     let lock_path = output_root.join("ASSET_LOCK.txt");
     let contents = format!(
         "app.css sha256 {css_hash}\nimages files {} bytes {}\njs files {} bytes {}\n",
@@ -760,13 +691,13 @@ mod tests {
         )
     }
 
-    fn write_vendor_fixture(root: &Path, css: &str) -> Result<(), std::io::Error> {
+    fn write_asset_fixture(root: &Path, css: &str) -> Result<(), std::io::Error> {
         write_runtime_fixture(root)?;
 
-        let css_path = root.join(VENDOR_ROOT).join("html/assets/app.css");
+        let css_path = root.join(OUTPUT_ROOT).join("assets/app.css");
         write_fixture_file(&css_path, css.as_bytes())?;
 
-        let js_path = root.join(VENDOR_ROOT).join("public/js");
+        let js_path = root.join(OUTPUT_ROOT).join("js");
         fs::create_dir_all(&js_path)?;
         fs::write(js_path.join("app.js"), "console.log('ok');")?;
         fs::create_dir_all(js_path.join("components"))?;
@@ -783,10 +714,10 @@ mod tests {
     }
 
     #[test]
-    fn sync_assets_writes_outputs_and_lock() -> TestResult {
+    fn sync_assets_validates_committed_assets_and_writes_lock() -> TestResult {
         let temp_root = TempRoot::new()?;
         let css_content = css_fixture();
-        write_vendor_fixture(&temp_root.path, &css_content)?;
+        write_asset_fixture(&temp_root.path, &css_content)?;
 
         sync_assets(&temp_root.path)?;
 
@@ -818,7 +749,7 @@ mod tests {
     fn sync_assets_requires_committed_runtime_images() -> TestResult {
         let temp_root = TempRoot::new()?;
         let css_content = css_fixture();
-        write_vendor_fixture(&temp_root.path, &css_content)?;
+        write_asset_fixture(&temp_root.path, &css_content)?;
         fs::remove_dir_all(temp_root.path.join(OUTPUT_ROOT).join("images"))?;
 
         let result = sync_assets(&temp_root.path);
@@ -1028,7 +959,7 @@ mod tests {
     #[test]
     fn invalid_css_fails_validation() -> TestResult {
         let temp_root = TempRoot::new()?;
-        write_vendor_fixture(&temp_root.path, "body { color: black; }")?;
+        write_asset_fixture(&temp_root.path, "body { color: black; }")?;
 
         let result = sync_assets(&temp_root.path);
         assert!(
@@ -1078,14 +1009,6 @@ mod tests {
         assert!(io_variant.to_string().contains("io error at"));
         assert!(io_variant.source().is_some());
 
-        let copy_variant = AssetSyncError::CopyFailed {
-            from: PathBuf::from("ui_vendor/app.css"),
-            to: PathBuf::from("static/nexus/assets"),
-            message: "permission denied".to_string(),
-        };
-        assert!(copy_variant.to_string().contains("copy failed from"));
-        assert!(copy_variant.source().is_none());
-
         let css_variant = AssetSyncError::CssInvalid {
             path: PathBuf::from("static/nexus/app.css"),
             reason: "missing marker".to_string(),
@@ -1093,7 +1016,7 @@ mod tests {
         assert!(
             css_variant
                 .to_string()
-                .contains("copied CSS failed validation")
+                .contains("committed CSS failed validation")
         );
         assert!(css_variant.source().is_none());
 
@@ -1104,7 +1027,7 @@ mod tests {
         assert!(
             js_variant
                 .to_string()
-                .contains("copied JavaScript failed validation")
+                .contains("committed JavaScript failed validation")
         );
         assert!(js_variant.source().is_none());
 
@@ -1162,79 +1085,6 @@ mod tests {
         fs::write(&file_path, "data").expect("write file");
         let err = ensure_dir(&file_path).expect_err("expected non-dir error");
         assert!(matches!(err, AssetSyncError::ExpectedDir { .. }));
-    }
-
-    #[test]
-    fn copy_file_creates_parent_directories_and_preserves_contents() -> TestResult {
-        let temp_root = TempRoot::new()?;
-        let source = temp_root.path.join("vendor/app.css");
-        if let Some(parent) = source.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        fs::write(&source, css_fixture())?;
-
-        let destination = temp_root.path.join("out/assets/app.css");
-        copy_file(&source, &destination)?;
-
-        assert_eq!(fs::read_to_string(destination)?, css_fixture());
-        Ok(())
-    }
-
-    #[test]
-    fn copy_file_reports_missing_source() {
-        let temp_root = TempRoot::new().expect("temp root");
-        let missing = temp_root.path.join("missing.css");
-        let destination = temp_root.path.join("dest/app.css");
-        let err = copy_file(&missing, &destination).expect_err("expected copy failure");
-        assert!(matches!(err, AssetSyncError::CopyFailed { .. }));
-    }
-
-    #[test]
-    fn copy_dir_replaces_existing_file_target() -> TestResult {
-        let temp_root = TempRoot::new()?;
-        let source = temp_root.path.join("source-dir");
-        fs::create_dir_all(&source)?;
-        fs::write(source.join("asset.txt"), "asset")?;
-
-        let destination_parent = temp_root.path.join("dest");
-        fs::create_dir_all(&destination_parent)?;
-        let destination = destination_parent.join("source-dir");
-        fs::write(&destination, "placeholder")?;
-
-        copy_dir(&source, &destination)?;
-
-        let copied_file = destination.join("asset.txt");
-        assert!(copied_file.is_file());
-        Ok(())
-    }
-
-    #[test]
-    fn copy_dir_replaces_existing_directory_target() -> TestResult {
-        let temp_root = TempRoot::new()?;
-        let source = temp_root.path.join("source-dir");
-        fs::create_dir_all(&source)?;
-        fs::write(source.join("asset.txt"), "asset")?;
-
-        let destination_parent = temp_root.path.join("dest");
-        let destination = destination_parent.join("source-dir");
-        fs::create_dir_all(&destination)?;
-        fs::write(destination.join("stale.txt"), "stale")?;
-
-        copy_dir(&source, &destination)?;
-
-        assert!(!destination.join("stale.txt").exists());
-        assert_eq!(fs::read_to_string(destination.join("asset.txt"))?, "asset");
-        Ok(())
-    }
-
-    #[test]
-    fn copy_dir_reports_missing_source_directory() -> TestResult {
-        let temp_root = TempRoot::new()?;
-        let source = temp_root.path.join("missing-dir");
-        let destination = temp_root.path.join("dest/missing-dir");
-        let err = copy_dir(&source, &destination).expect_err("expected copy failure");
-        assert!(matches!(err, AssetSyncError::CopyFailed { .. }));
-        Ok(())
     }
 
     #[test]
@@ -1505,32 +1355,13 @@ mod tests {
     }
 
     #[test]
-    fn copy_dir_rejects_parentless_destination_without_copying() -> TestResult {
-        let root = TempRoot::new()?;
-        let source = root.path.join("source");
-        fs::create_dir(&source)?;
-        fs::write(source.join("asset.txt"), "asset")?;
-        let destination = Path::new("");
-        let result = copy_dir(&source, destination);
-        assert!(
-            matches!(&result, Err(AssetSyncError::MissingPath { path }) if path == destination),
-            "{result:?}"
-        );
-        assert_eq!(fs::read_to_string(source.join("asset.txt"))?, "asset");
-        Ok(())
-    }
-
-    #[test]
     fn sync_rejects_missing_last_avatar_reference_without_publishing_lock() -> TestResult {
         let root = TempRoot::new()?;
-        write_vendor_fixture(&root.path, &css_fixture())?;
-        let vendor_js = root
-            .path
-            .join(VENDOR_ROOT)
-            .join("public/js")
-            .join(DATATABLES_JS);
-        let contents = fs::read_to_string(&vendor_js)?.replace("/images/avatars/10.png", "missing");
-        fs::write(vendor_js, contents)?;
+        write_asset_fixture(&root.path, &css_fixture())?;
+        let committed_js = root.path.join(OUTPUT_ROOT).join("js").join(DATATABLES_JS);
+        let contents =
+            fs::read_to_string(&committed_js)?.replace("/images/avatars/10.png", "missing");
+        fs::write(committed_js, contents)?;
         let result = sync_assets(&root.path);
         let output_root = root.path.join(OUTPUT_ROOT);
         let output_js = output_root.join("js").join(DATATABLES_JS);

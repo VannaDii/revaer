@@ -25,5 +25,6 @@
   - Risk: incorrect vendor paths, URL drift, or corrupted outputs. Mitigation: validate source references and the complete committed runtime tree before writing the lock file, then verify the Trunk release output.
   - Rollback: rerun `just sync-assets` or revert `static/nexus` changes in version control.
 - Follow-up:
-  - Ensure CI runs `just check-assets` on changes touching `ui_vendor` or `static/nexus`.
-  - Revisit the sync paths if the Nexus vendor layout changes.
+  - Ensure CI runs `just check-assets` on changes touching `static/nexus`.
+- Update 2026-12-24:
+  - The vendor package is no longer kept in the repository. `asset_sync` no longer copies from it: it canonicalizes and validates the CSS and JS committed under `static/nexus`, then writes the lock file. The `fs_extra` dependency was removed with the copy step.
