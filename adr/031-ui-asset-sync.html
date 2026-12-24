@@ -35,7 +35,7 @@
             const path_to_root = "../";
             const default_light_theme = "rust";
             const default_dark_theme = "coal";
-            window.path_to_searchindex_js = "../searchindex-8f9c709e.js";
+            window.path_to_searchindex_js = "../searchindex-bd354310.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-77dcf5b9.js"></script>
@@ -223,8 +223,12 @@
 </li>
 <li>Follow-up:
 <ul>
-<li>Ensure CI runs <code>just check-assets</code> on changes touching <code>ui_vendor</code> or <code>static/nexus</code>.</li>
-<li>Revisit the sync paths if the Nexus vendor layout changes.</li>
+<li>Ensure CI runs <code>just check-assets</code> on changes touching <code>static/nexus</code>.</li>
+</ul>
+</li>
+<li>Update 2026-12-24:
+<ul>
+<li>The vendor package is no longer kept in the repository. <code>asset_sync</code> no longer copies from it: it canonicalizes and validates the CSS and JS committed under <code>static/nexus</code>, then writes the lock file. The <code>fs_extra</code> dependency was removed with the copy step.</li>
 </ul>
 </li>
 </ul>
