@@ -103,6 +103,8 @@ def test_sign_in_prompt_covers_the_open_drawer(app: AppShell, page: Page) -> Non
     page.get_by_role("button", name="Logout").click()
     prompt = page.locator(".auth-overlay")
     expect(prompt).to_be_visible()
+    for button in prompt.get_by_role("button").all():
+        expect(button).to_be_in_viewport(ratio=1)
     # Both clicks need the prompt above the drawer and its backdrop.
     prompt.get_by_role("tab").first.click()
     prompt.get_by_role("button", name="Dismiss").last.click()

@@ -16,11 +16,9 @@ pub struct DrawerProps {
 
 #[function_component(Drawer)]
 pub fn drawer(props: &DrawerProps) -> Html {
-    let classes = classes!(
-        "drawer",
-        props.open.then_some("drawer-open"),
-        props.class.clone()
-    );
+    // The checked toggle opens the side panel over the page. daisyUI's
+    // `drawer-open` means something else: always shown beside the content.
+    let classes = classes!("drawer", props.class.clone());
     let on_close = {
         let on_close = props.on_close.clone();
         Callback::from(move |event: MouseEvent| {

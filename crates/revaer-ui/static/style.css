@@ -146,6 +146,8 @@ body {
   --frame-line: 1px solid var(--color-base-200);
   --layer-frame-edge: 51;
   --layer-open-sidebar: 52;
+  --layer-panel: 60;
+  --layer-toast: 61;
 }
 
 #layout-sidebar {
@@ -221,6 +223,25 @@ body {
     z-index: var(--layer-frame-edge);
     background: color-mix(in oklab, var(--color-base-content) 5%, transparent);
   }
+}
+
+/* A field with its label above it. daisyUI 5 has no rule for this class. */
+.form-control {
+  display: flex;
+  flex-direction: column;
+}
+
+/* daisyUI's own width for these is 20rem, whatever the space. */
+.form-control > :is(.input, .select, .textarea) {
+  width: 100%;
+}
+
+.drawer-side {
+  z-index: var(--layer-panel);
+}
+
+.toast {
+  z-index: var(--layer-toast);
 }
 
 @media (hover: hover) {

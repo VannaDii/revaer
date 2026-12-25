@@ -488,7 +488,7 @@ pub(crate) fn torrent_view(props: &TorrentProps) -> Html {
                 content={html! {
                     <div class="space-y-4">
                         <BulkActionBar
-                            class={classes!("sticky", "top-2", "z-10")}
+                            class={classes!("sticky", "top-18", "z-10")}
                             test_id={Some(AttrValue::from("torrents-bulk-action-bar"))}
                             select_label={AttrValue::from(t("torrents.select_all"))}
                             selected_label={AttrValue::from(t("torrents.selected"))}
@@ -922,7 +922,7 @@ pub(crate) fn torrent_view(props: &TorrentProps) -> Html {
                     if drawer_open {
                         if let Some(detail) = props.selected_detail.clone() {
                             html! {
-                                <div class="min-h-full w-96 max-w-full bg-base-200 p-4">
+                                <div class="min-h-full w-full max-w-3xl bg-base-200 p-4">
                                     <DetailView
                                         data={Some(detail)}
                                         on_action={props.on_action.clone()}
@@ -937,7 +937,7 @@ pub(crate) fn torrent_view(props: &TorrentProps) -> Html {
                             }
                         } else {
                             html! {
-                                <div class="min-h-full w-96 max-w-full bg-base-200 p-4">
+                                <div class="min-h-full w-full max-w-3xl bg-base-200 p-4">
                                     <div class="card bg-base-100 border border-base-200 shadow">
                                         <div class="card-body items-center justify-center">
                                             <Loading size={DaisySize::Sm} />
@@ -1386,16 +1386,23 @@ fn render_row(
     }
 }
 
+/// Whether a click inside a table row landed on a control or on something in it,
+/// such as the icon of a button.
 fn is_interactive_target(event: &MouseEvent) -> bool {
-    let Some(target) = event.target() else {
-        return false;
-    };
-    let Ok(element) = target.dyn_into::<web_sys::Element>() else {
-        return false;
-    };
-    let tag = element.tag_name();
-    let role = element.get_attribute("role");
-    is_interactive_tag(&tag, role.as_deref())
+    let mut current = event
+        .target()
+        .and_then(|target| target.dyn_into::<web_sys::Element>().ok());
+    while let Some(element) = current {
+        let tag = element.tag_name();
+        if is_interactive_tag(&tag, element.get_attribute("role").as_deref()) {
+            return true;
+        }
+        if tag.eq_ignore_ascii_case("tr") {
+            return false;
+        }
+        current = element.parent_element();
+    }
+    false
 }
 
 #[derive(Properties, PartialEq)]
