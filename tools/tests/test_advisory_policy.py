@@ -95,6 +95,13 @@ def test_audit_ignores_exactly_the_listed_advisories(checkout: Checkout, tmp_pat
         ("deny.toml", ignoring(f'{{ id = "{CHRONO}" }}'), "exactly id and reason"),
         ("deny.toml", ignoring('{ reason = "x; expires 2027-03-24" }'), "exactly id and reason"),
         ("deny.toml", ignoring('{ crate = "a@1", reason = "x" }'), "exactly id and reason"),
+        (
+            "deny.toml",
+            ignoring(
+                f'{{ id = "{CHRONO}", reason = "x; expires 2027-03-24", expires = "2030-01-01" }}'
+            ),
+            "exactly id and reason",
+        ),
         ("deny.toml", ignoring(entry("RUSTSEC-1")), "one RUSTSEC advisory id"),
         ("deny.toml", ignoring(entry(f"{CHRONO} --db x")), "one RUSTSEC advisory id"),
         ("deny.toml", ignoring(entry(), entry()), "repeats an earlier advisory"),
@@ -104,6 +111,7 @@ def test_audit_ignores_exactly_the_listed_advisories(checkout: Checkout, tmp_pat
         ("deny.toml", ignoring(entry(reason="x; expires 24-03-2027")), "reason must read"),
         ("deny.toml", ignoring(entry(reason="x; expires 2027-02-30")), "invalid expiry date"),
         ("deny.toml", "[advisories]\n", "must define"),
+        ("deny.toml", '[advisories]\nignore = ""\n', "must define"),
         ("deny.toml", "advisories = []\n", "must define"),
         ("deny.toml", "", "must define"),
         ("deny.toml", "invalid TOML", "deny.toml is invalid"),
