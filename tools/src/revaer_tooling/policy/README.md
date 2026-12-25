@@ -13,6 +13,7 @@ Task wiring is implemented; workflow conversion is tracked in the
 | `formats.py` | YAML syntax trees and Java properties without ambiguous keys, aliases, merges, or hidden overrides. |
 | `isolation.py` | Reject filesystem loopback/device provisioning and privileged device access in runtime adapters and workflows; permit ordinary IPC and filesystem observations. |
 | `advisories.py` | Empty advisory-ignore inputs; malformed or absent required policy fails. |
+| `compose.py` | The compose file's PostgreSQL image equals the tested pin, and PostgreSQL is not published. |
 | `sonar.py` | Exact scanner property allowlist, complete authored source inventory, analyzer classification, and the empty test-scope sentinel. |
 | `workflows.py` | Action pins, safe single-command steps, job dependencies, conditions, permissions, and bounded timeouts. |
 | `contracts.py` | Shared structured comparisons for named jobs, command arguments, ordering, and artifacts. |

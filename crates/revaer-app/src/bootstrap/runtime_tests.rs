@@ -1,16 +1,16 @@
-use std::net::{IpAddr, TcpListener};
+use std::net::{IpAddr, SocketAddr, TcpListener};
 use std::process::Command;
 use std::sync::LazyLock;
 
 use super::{
-    BootstrapDependencies, compliance_tests::fixture_metadata, run_app_with_compliance_loader,
+    BootstrapDependencies, compliance_tests::fixture_metadata, database_login::DatabaseSettings,
+    run_app_with_compliance_loader,
 };
 use crate::{AppError, AppResult, startup_exit_code};
 use anyhow::Result;
-use revaer_config::{AppMode, ConfigService, SettingsChangeset, SettingsFacade};
+use revaer_config::{AppAuthMode, AppMode, ConfigService, SettingsChangeset, SettingsFacade};
 use revaer_data::baseline::verify_runtime_pool;
-use revaer_test_support::postgres::start_postgres;
-use sqlx::postgres::PgDatabaseError;
+use revaer_test_support::postgres::{AdminKind, FirstStartServer, ServerState, start_postgres};
 use sqlx::{Connection, PgConnection};
 use tokio::sync::{Mutex, MutexGuard};
 use tokio::time::{Duration, timeout};
@@ -21,6 +21,25 @@ const E2E_SERVING_ENTRY: &str = "bootstrap::runtime_tests::e2e_serving_entry";
 const E2E_SERVING_ENV: &str = "REVAER_E2E_SERVING_ENTRY";
 
 #[cfg(unix)]
+async fn save_listener(service: &ConfigService, mode: AppMode, address: SocketAddr) -> Result<()> {
+    let mut profile = service.get_app_profile().await?;
+    profile.mode = mode;
+    profile.bind_addr = address.ip();
+    profile.http_port = i32::from(address.port());
+    service
+        .apply_changeset(
+            "tester",
+            "signal-shutdown-listener",
+            SettingsChangeset {
+                app_profile: Some(profile),
+                ..SettingsChangeset::default()
+            },
+        )
+        .await?;
+    Ok(())
+}
+
+#[cfg(unix)]
 #[tokio::test]
 async fn e2e_serving_joins_runtime_on_unix_shutdown_signals() -> Result<()> {
     let _guard = bootstrap_test_guard().await;
@@ -29,55 +48,35 @@ async fn e2e_serving_joins_runtime_on_unix_shutdown_signals() -> Result<()> {
         .initialize_runtime(include_str!("../../../revaer-data/init.sql"))
         .await?;
     let service = ConfigService::new(postgres.connection_string()).await?;
-    for signal in [rustix::process::Signal::TERM, rustix::process::Signal::INT] {
+    // 192.0.2.1 belongs to no machine, so listening on it fails. The configured
+    // address counts only once setup is finished.
+    for (signal, mode, saved, configured) in [
+        (
+            rustix::process::Signal::TERM,
+            AppMode::Setup,
+            [127, 0, 0, 1],
+            "192.0.2.1",
+        ),
+        (
+            rustix::process::Signal::INT,
+            AppMode::Active,
+            [192, 0, 2, 1],
+            "127.0.0.1",
+        ),
+    ] {
         let workspace = tempfile::TempDir::new()?;
         let reserved = TcpListener::bind(("127.0.0.1", 0))?;
         let address = reserved.local_addr()?;
-        let mut profile = service.get_app_profile().await?;
-        profile.http_port = i32::from(address.port());
-        service
-            .apply_changeset(
-                "tester",
-                "signal-shutdown-listener",
-                SettingsChangeset {
-                    app_profile: Some(profile),
-                    ..SettingsChangeset::default()
-                },
-            )
-            .await?;
+        save_listener(
+            &service,
+            mode,
+            SocketAddr::new(IpAddr::from(saved), address.port()),
+        )
+        .await?;
         drop(reserved);
-        let child = tokio::process::Command::new(std::env::current_exe()?)
-            .args(["--exact", E2E_SERVING_ENTRY, "--nocapture"])
-            .env(E2E_SERVING_ENV, "1")
-            .env("DATABASE_URL", postgres.connection_string())
-            .env("REVAER_MEDIA_WORKSPACE_ROOT", workspace.path())
-            .env("RUST_LOG", "info")
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::piped())
-            .kill_on_drop(true)
-            .spawn()?;
-        timeout(BOOTSTRAP_BIND_FAILURE_TIMEOUT, async {
-            let client = reqwest::Client::new();
-            loop {
-                match client.get(format!("http://{address}/health")).send().await {
-                    Ok(response) => {
-                        assert_eq!(response.status(), reqwest::StatusCode::OK);
-                        break;
-                    }
-                    Err(error) if error.is_connect() => tokio::task::yield_now().await,
-                    Err(error) => return Err(error.into()),
-                }
-            }
-            anyhow::Ok(())
-        })
-        .await??;
-        let pid = child
-            .id()
-            .ok_or_else(|| anyhow::anyhow!("serving child exited"))?;
-        let pid = rustix::process::Pid::from_raw(i32::try_from(pid)?)
-            .ok_or_else(|| anyhow::anyhow!("invalid serving child PID"))?;
-        rustix::process::kill_process(pid, signal)?;
-        let output = timeout(BOOTSTRAP_BIND_FAILURE_TIMEOUT, child.wait_with_output()).await??;
+        let child = serve_child(postgres.connection_string(), workspace.path(), configured)?;
+        wait_until_serving(address).await?;
+        let output = stop_child(child, signal).await?;
         let diagnostic = format!(
             "{}{}",
             String::from_utf8(output.stdout)?,
@@ -111,6 +110,197 @@ async fn e2e_serving_joins_runtime_on_unix_shutdown_signals() -> Result<()> {
     drop(service);
     postgres.close()?;
     Ok(())
+}
+
+#[cfg(unix)]
+fn serve_child(
+    database_url: &str,
+    workspace: &std::path::Path,
+    bind_addr: &str,
+) -> Result<tokio::process::Child> {
+    Ok(tokio::process::Command::new(std::env::current_exe()?)
+        .args(["--exact", E2E_SERVING_ENTRY, "--nocapture"])
+        .env(E2E_SERVING_ENV, "1")
+        .env("DATABASE_URL", database_url)
+        .env("REVAER_MEDIA_WORKSPACE_ROOT", workspace)
+        .env("REVAER_BIND_ADDR", bind_addr)
+        .env("RUST_LOG", "info")
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()?)
+}
+
+#[cfg(unix)]
+async fn wait_until_serving(address: SocketAddr) -> Result<()> {
+    timeout(BOOTSTRAP_BIND_FAILURE_TIMEOUT, async {
+        let client = reqwest::Client::new();
+        loop {
+            match client.get(format!("http://{address}/health")).send().await {
+                Ok(response) => {
+                    assert_eq!(response.status(), reqwest::StatusCode::OK);
+                    return Ok(());
+                }
+                Err(error) if error.is_connect() => tokio::task::yield_now().await,
+                Err(error) => return Err(error.into()),
+            }
+        }
+    })
+    .await?
+}
+
+#[cfg(unix)]
+async fn stop_child(
+    child: tokio::process::Child,
+    signal: rustix::process::Signal,
+) -> Result<std::process::Output> {
+    let pid = child
+        .id()
+        .ok_or_else(|| anyhow::anyhow!("serving child exited"))?;
+    let pid = rustix::process::Pid::from_raw(i32::try_from(pid)?)
+        .ok_or_else(|| anyhow::anyhow!("invalid serving child PID"))?;
+    rustix::process::kill_process(pid, signal)?;
+    Ok(timeout(BOOTSTRAP_BIND_FAILURE_TIMEOUT, child.wait_with_output()).await??)
+}
+
+/// Send one request without a body, or with JSON, and return its status and text.
+#[cfg(unix)]
+async fn post(
+    address: SocketAddr,
+    path: &str,
+    header: Option<(&str, &str)>,
+    body: Option<&serde_json::Value>,
+) -> Result<(u16, String)> {
+    let mut request = reqwest::Client::new().post(format!("http://{address}{path}"));
+    if let Some((name, value)) = header {
+        request = request.header(name, value);
+    }
+    if let Some(body) = body {
+        request = request
+            .header("content-type", "application/json")
+            .body(serde_json::to_vec(body)?);
+    }
+    let response = request.send().await?;
+    Ok((response.status().as_u16(), response.text().await?))
+}
+
+/// Start and finish setup on this machine, and return the owner's new key.
+#[cfg(unix)]
+async fn finish_setup(service: &ConfigService, address: SocketAddr) -> Result<String> {
+    let (status, body) = post(address, "/admin/setup/start", None, None).await?;
+    assert_eq!(status, 200, "{body}");
+    let started: revaer_api::models::SetupStartResponse = serde_json::from_str(&body)?;
+    let mut profile = service.get_app_profile().await?;
+    profile.auth_mode = AppAuthMode::ApiKey;
+    let (status, body) = post(
+        address,
+        "/admin/setup/complete",
+        Some(("x-revaer-setup-token", &started.token)),
+        Some(&serde_json::json!({ "app_profile": profile })),
+    )
+    .await?;
+    assert_eq!(status, 200, "{body}");
+    serde_json::from_str::<serde_json::Value>(&body)?["api_key"]
+        .as_str()
+        .map(ToOwned::to_owned)
+        .ok_or_else(|| anyhow::anyhow!("setup returned no key"))
+}
+
+/// The address other machines would use. Connecting a datagram socket sends nothing.
+#[cfg(unix)]
+fn network_address() -> Result<IpAddr> {
+    let probe = std::net::UdpSocket::bind(("0.0.0.0", 0))?;
+    probe.connect(("192.0.2.1", 9))?;
+    let address = probe.local_addr()?.ip();
+    anyhow::ensure!(!address.is_loopback(), "this test needs a network address");
+    Ok(address)
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn factory_reset_keeps_setup_closed_to_the_network_until_a_restart() -> Result<()> {
+    let _guard = bootstrap_test_guard().await;
+    let mut postgres = start_postgres()?;
+    postgres
+        .initialize_runtime(include_str!("../../../revaer-data/init.sql"))
+        .await?;
+    let service = ConfigService::new(postgres.connection_string()).await?;
+    let workspace = tempfile::TempDir::new()?;
+    let reserved = TcpListener::bind(("127.0.0.1", 0))?;
+    let local = reserved.local_addr()?;
+    save_listener(&service, AppMode::Setup, local).await?;
+    drop(reserved);
+    let serve = || serve_child(postgres.connection_string(), workspace.path(), "0.0.0.0");
+    let terminate = rustix::process::Signal::TERM;
+
+    let child = serve()?;
+    wait_until_serving(local).await?;
+    let key = finish_setup(&service, local).await?;
+    assert!(stop_child(child, terminate).await?.status.success());
+
+    let child = serve()?;
+    let network = SocketAddr::new(network_address()?, local.port());
+    wait_until_serving(network).await?;
+    let (status, body) = post(
+        network,
+        "/admin/factory-reset",
+        Some(("x-revaer-api-key", &key)),
+        Some(&serde_json::json!({ "confirm": "factory reset" })),
+    )
+    .await?;
+    assert_eq!(status, 204, "{body}");
+    assert_eq!(service.get_app_profile().await?.mode, AppMode::Setup);
+
+    // Behind a published container port a stranger's call may look local, so both are refused.
+    for address in [network, local] {
+        let (status, body) = post(address, "/admin/setup/start", None, None).await?;
+        assert_eq!(status, 409, "{body}");
+        assert!(body.contains("restart Revaer"), "{body}");
+    }
+    assert_eq!(postgres.setup_code_count().await?, 0);
+    let code = service
+        .issue_setup_token(Duration::from_mins(10), "tester")
+        .await?
+        .plaintext;
+    for address in [network, local] {
+        let (status, body) = post(
+            address,
+            "/admin/setup/complete",
+            Some(("x-revaer-setup-token", &code)),
+            Some(&serde_json::json!({})),
+        )
+        .await?;
+        assert_eq!(status, 409, "{body}");
+        assert!(body.contains("restart Revaer"), "{body}");
+    }
+    service.validate_setup_token(&code).await?;
+    assert_eq!(service.get_app_profile().await?.mode, AppMode::Setup);
+    assert!(!service.has_api_keys().await?);
+    assert!(stop_child(child, terminate).await?.status.success());
+
+    // The reset also forgot the port, so only that is put back before the restart.
+    let saved = service.get_app_profile().await?.bind_addr;
+    assert!(saved.is_loopback());
+    save_listener(
+        &service,
+        AppMode::Setup,
+        SocketAddr::new(saved, local.port()),
+    )
+    .await?;
+    let child = serve()?;
+    wait_until_serving(local).await?;
+    let unreachable = reqwest::Client::new()
+        .get(format!("http://{network}/health"))
+        .send()
+        .await;
+    assert!(unreachable.is_err_and(|error| error.is_connect()));
+    let key = finish_setup(&service, local).await?;
+    assert!(!key.is_empty());
+    assert_eq!(service.get_app_profile().await?.mode, AppMode::Active);
+    assert!(stop_child(child, terminate).await?.status.success());
+
+    drop(service);
+    postgres.close()
 }
 
 #[tokio::test]
@@ -157,19 +347,35 @@ async fn older_postgres_is_refused_by_startup_and_by_the_schema() -> Result<()> 
         format!("Revaer could not start: {message}\n")
     );
 
+    let server = FirstStartServer::start(AdminKind::Limited).await?;
+    let password_file = workspace.path().join("admin-password");
+    std::fs::write(&password_file, server.admin_password())?;
+    let settings = DatabaseSettings {
+        database_url: None,
+        admin_url: Some(server.admin_url().to_owned()),
+        admin_password_file: Some(password_file),
+        saved_login: workspace.path().join("database.json"),
+        database: server.database().to_owned(),
+    };
+    let refused = settings.resolve().await.err();
+    assert_eq!(
+        refused.map(|error| error.to_string()),
+        Some(message.clone())
+    );
+    assert_eq!(server.state().await?, ServerState::default());
+    assert!(!workspace.path().join("database.json").exists());
+    server.close().await?;
+
     let sealed = postgres
         .initialize_runtime(include_str!("../../../revaer-data/init.sql"))
         .await;
     let refused = sealed
         .err()
         .ok_or_else(|| anyhow::anyhow!("an older server was sealed"))?;
-    let database = refused
-        .downcast_ref::<sqlx::Error>()
-        .and_then(sqlx::Error::as_database_error)
-        .and_then(|error| error.try_downcast_ref::<PgDatabaseError>())
-        .ok_or_else(|| anyhow::anyhow!("the schema failed for another reason: {refused:#}"))?;
-    assert_eq!(database.detail(), Some("postgres_identity_unsupported"));
-    assert_eq!(database.hint(), Some(message.as_str()));
+    assert_eq!(
+        refused.to_string(),
+        format!("loading the schema failed (SQLSTATE P0001): {message}")
+    );
 
     postgres
         .apply_fixture_script(
@@ -544,8 +750,8 @@ async fn run_app_requires_database_url_env() -> Result<()> {
             .expect_err("missing DATABASE_URL should fail bootstrap");
         assert!(matches!(
             err,
-            AppError::MissingEnv {
-                name: "DATABASE_URL"
+            AppError::Startup {
+                source: crate::StartupError::NoDatabase { interrupted: false }
             }
         ));
         return Ok(());

@@ -46,7 +46,7 @@ The `/.well-known/revaer.json` endpoint, the authenticated `GET /v1/config` rout
 | `auth_mode` | `api_key` or `none` | API access policy; `none` allows anonymous access on local networks only. |
 | `version` | integer | Optimistic locking counter maintained by `ConfigService`. |
 | `http_port` | integer | Published TCP port for the API server. |
-| `bind_addr` | string (IPv4/IPv6) | Listen address for the API server. |
+| `bind_addr` | string (IPv4/IPv6) | Listen address for the API server. Once setup is finished, `REVAER_BIND_ADDR` wins over it; see [First Start](first-start.md). |
 | `local_networks` | array | CIDR ranges treated as local for anonymous access and recovery flows. |
 | `telemetry` | object | Structured telemetry config (`level`, `format`, `otel_enabled`, `otel_service_name`, `otel_endpoint`). |
 | `label_policies` | array | Per-category/tag policy overrides (download dir, rate limits, queue position). |

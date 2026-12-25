@@ -3,10 +3,12 @@
 import fnmatch
 import re
 
+from ..assignments import literal_assignments
 from ..context import Context, TaskResult
 from ..errors import ToolingError
 from ..external.git import CommitFileArgs
 from ..policy.advisories import advisory_findings
+from ..policy.compose import compose_findings
 from ..policy.dependency_updates import reference_only
 from ..policy.isolation import isolation_findings
 from ..policy.workflows import workflow_findings
@@ -138,11 +140,26 @@ class AdvisoryPolicy(Task):
         return TaskResult("Advisory exception policy passed")
 
 
+class ComposePolicy(Task):
+    @staticmethod
+    def run(context: Context) -> TaskResult:
+        pins = literal_assignments(
+            context.fs.read(context.root / ".github/build-inputs.env"), "build inputs"
+        )
+        failures = compose_findings(
+            context.fs.read(context.root / "compose.yaml"), pins.get("POSTGRES_REBASELINE_IMAGE")
+        )
+        if failures:
+            raise ToolingError("Compose guardrail failed:\n" + "\n".join(failures))
+        return TaskResult("Compose file policy passed")
+
+
 class Policy(Task):
     @staticmethod
     def run(context: Context) -> TaskResult:
         SourcePolicy.run(context)
         AdvisoryPolicy.run(context)
+        ComposePolicy.run(context)
         MediaComplianceGuardrails.run(context)
         SonarPolicy.run(context)
         WorkflowPolicy.run(context)
@@ -200,6 +217,7 @@ def drift_findings(
                 ".github/build-inputs.env",
                 "release/**",
                 "Dockerfile",
+                "compose.yaml",
                 "charts/revaer/**",
             ),
             ("AGENTS.md", ".github/instructions/devops.instructions.md"),

@@ -1,8 +1,9 @@
 //! API application state, health tracking, and helpers.
 
 use std::collections::HashMap;
+use std::net::IpAddr;
 use std::path::Path;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
 use revaer_config::ApiKeyRateLimit;
@@ -39,6 +40,7 @@ pub(crate) struct ApiState {
     pub(crate) torrent: Option<TorrentHandles>,
     dashboard_disk_usage: fn(&Path) -> std::io::Result<(u32, u32)>,
     source_compliance: SourceComplianceMetadata,
+    listening_address: OnceLock<IpAddr>,
     #[cfg(feature = "compat-qb")]
     compat_sessions: Mutex<HashMap<String, CompatSession>>,
 }
@@ -98,6 +100,7 @@ impl ApiState {
             torrent,
             dashboard_disk_usage: dashboard_disk_usage_gb,
             source_compliance: media.1,
+            listening_address: OnceLock::new(),
             #[cfg(feature = "compat-qb")]
             compat_sessions: Mutex::new(HashMap::new()),
         }
@@ -110,6 +113,21 @@ impl ApiState {
     ) -> Self {
         self.dashboard_disk_usage = dashboard_disk_usage;
         self
+    }
+
+    /// Record the address the server really listens on. It never changes while it runs.
+    pub(crate) fn set_listening_address(&self, address: IpAddr) {
+        self.listening_address.get_or_init(|| address);
+    }
+
+    /// Whether anyone but this machine can reach the server.
+    ///
+    /// The caller's address can't answer this: behind a published container port
+    /// every caller may look local.
+    pub(crate) fn listens_on_network(&self) -> bool {
+        self.listening_address
+            .get()
+            .is_some_and(|address| !address.is_loopback())
     }
 
     pub(crate) fn source_compliance_bundle_digest(&self) -> &str {

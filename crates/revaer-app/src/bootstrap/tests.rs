@@ -212,6 +212,21 @@ fn otel_and_guardrail_helpers_cover_expected_modes() -> AppResult<()> {
         &telemetry,
         &events,
     )?;
+
+    assert_eq!(bind_addr_from_value(None)?, None);
+    assert_eq!(
+        bind_addr_from_value(Some("0.0.0.0".into()))?,
+        Some(IpAddr::from([0, 0, 0, 0]))
+    );
+    for wrong in ["", "localhost", "0.0.0.0:7070"] {
+        let error = bind_addr_from_value(Some(wrong.into())).expect_err("not an address");
+        let mut printed = Vec::new();
+        let _ = crate::startup_exit_code(Err(error), &mut printed);
+        assert_eq!(
+            String::from_utf8_lossy(&printed),
+            "Revaer could not start: REVAER_BIND_ADDR must be an IP address such as 0.0.0.0 or 127.0.0.1\n"
+        );
+    }
     Ok(())
 }
 

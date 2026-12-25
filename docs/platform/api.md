@@ -4,7 +4,7 @@
 
 ## Authentication
 
-- **Setup flow** - `/admin/setup/start` is open. `/admin/setup/complete` requires the `x-revaer-setup-token` header with the one-time token returned by setup start. The server refuses setup calls once `app_profile.mode` is `active`.
+- **Setup flow** - `/admin/setup/start` is open. `/admin/setup/complete` requires the `x-revaer-setup-token` header with the one-time token returned by setup start. The server refuses setup calls once `app_profile.mode` is `active`, and while it listens on anything but its own machine. The second case follows a factory reset; restart Revaer to continue.
 - **Operator actions** - All `/admin/*` (after setup) and `/v1/*` endpoints require `x-revaer-api-key: key_id:secret`. The middleware validates the key via `ConfigService`, enforces per-key rate limiting, and rejects calls while the instance remains in setup mode.
 - **Request correlation** - An optional `x-request-id` header is echoed into tracing spans and surfaced on SSE traffic. The CLI auto-populates this header per invocation.
 

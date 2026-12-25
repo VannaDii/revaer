@@ -5,6 +5,7 @@
 *.log
 .DS_Store
 /.env
+/secrets/
 /tmp
 .server_root/
 dist

@@ -20,6 +20,7 @@ use crate::media_job_runtime::MediaJobRuntime;
 use crate::media_retention_runtime::MediaRetentionRuntime;
 use crate::media_workspace_retention::MediaWorkspaceRetentionService;
 use crate::runtime_shutdown;
+use crate::startup::StartupError;
 use revaer_api::TorrentHandles;
 use revaer_api::app::compliance::{
     ComplianceMetadataError, SOURCE_COMPLIANCE_BUNDLE_PATH, SourceComplianceMetadata,
@@ -49,6 +50,7 @@ use revaer_torrent_core::{TorrentEngine, TorrentInspector, TorrentWorkflow};
 
 const SYSTEM_USER_PUBLIC_ID: Uuid = Uuid::from_u128(0);
 
+mod database_login;
 mod root_catalog;
 #[cfg(unix)]
 mod signals;
@@ -65,6 +67,7 @@ pub(crate) struct BootstrapDependencies {
     telemetry: Metrics,
     media_workspace_root: PathBuf,
     media_root_source: root_catalog::CatalogSource,
+    bind_addr: Option<IpAddr>,
     #[cfg(feature = "libtorrent")]
     libtorrent: Option<LibtorrentOrchestratorDeps>,
 }
@@ -72,7 +75,10 @@ pub(crate) struct BootstrapDependencies {
 impl BootstrapDependencies {
     /// Construct production dependencies from the environment for the binary entrypoint.
     async fn from_env(source_compliance: SourceComplianceMetadata) -> AppResult<Self> {
-        let database_url = database_url_from_env()?;
+        // Refuse wrong settings before a first start changes the server.
+        media_workspace_root_from_env()?;
+        bind_addr_from_env()?;
+        let database_url = database_settings_from_env().resolve().await?;
         Self::from_database_url(database_url, source_compliance).await
     }
 
@@ -97,6 +103,7 @@ impl BootstrapDependencies {
         let logging = LoggingConfig::default();
         let otel_config = load_otel_config_from_env();
 
+        let bind_addr = bind_addr_from_env()?;
         let secret_encryption_config = secret_session_from_env()?;
         let config = ConfigService::new_with_session(database_url, secret_encryption_config)
             .await
@@ -132,16 +139,38 @@ impl BootstrapDependencies {
             telemetry,
             media_workspace_root,
             media_root_source: root_catalog::source_from_env(),
+            bind_addr,
             #[cfg(feature = "libtorrent")]
             libtorrent,
         })
     }
 }
 
-fn database_url_from_env() -> AppResult<String> {
-    std::env::var("DATABASE_URL").map_err(|_| AppError::MissingEnv {
-        name: "DATABASE_URL",
-    })
+fn database_settings_from_env() -> database_login::DatabaseSettings {
+    database_login::DatabaseSettings {
+        database_url: std::env::var("DATABASE_URL").ok(),
+        admin_url: std::env::var("REVAER_DATABASE_ADMIN_URL").ok(),
+        admin_password_file: std::env::var_os("REVAER_DATABASE_ADMIN_PASSWORD_FILE")
+            .map(PathBuf::from),
+        saved_login: PathBuf::from("/config/database.json"),
+        database: "revaer".to_owned(),
+    }
+}
+
+/// Read the address to listen on. It overrides the saved one once setup is finished.
+fn bind_addr_from_env() -> AppResult<Option<IpAddr>> {
+    bind_addr_from_value(std::env::var_os("REVAER_BIND_ADDR"))
+}
+
+fn bind_addr_from_value(value: Option<std::ffi::OsString>) -> AppResult<Option<IpAddr>> {
+    value
+        .map(|value| {
+            value
+                .to_str()
+                .and_then(|value| value.parse().ok())
+                .ok_or_else(|| StartupError::BindAddress.into())
+        })
+        .transpose()
 }
 
 fn media_workspace_root_from_env() -> AppResult<PathBuf> {
@@ -362,11 +391,12 @@ async fn run_bootstrap_services(dependencies: BootstrapDependencies) -> AppResul
         telemetry,
         media_workspace_root,
         media_root_source,
+        bind_addr,
         #[cfg(feature = "libtorrent")]
         libtorrent,
     } = dependencies;
 
-    let addr = bootstrap_listener_addr(&snapshot.app_profile, &telemetry, &events)?;
+    let addr = bootstrap_listener_addr(&snapshot.app_profile, bind_addr, &telemetry, &events)?;
     #[cfg(unix)]
     let signals = signals::ShutdownSignals::install()?;
     // Retain catalog descriptors and root locks until the service has stopped.
@@ -667,12 +697,18 @@ fn log_runtime_task_join_error(
 
 fn bootstrap_listener_addr(
     app_profile: &revaer_config::AppProfile,
+    configured: Option<IpAddr>,
     telemetry: &Metrics,
     events: &EventBus,
 ) -> AppResult<SocketAddr> {
-    enforce_loopback_guard(&app_profile.mode, app_profile.bind_addr, telemetry, events)?;
+    // Setup hands its code to anyone who can reach it, so it keeps the guarded saved address.
+    let bind_addr = match app_profile.mode {
+        AppMode::Setup => app_profile.bind_addr,
+        AppMode::Active => configured.unwrap_or(app_profile.bind_addr),
+    };
+    enforce_loopback_guard(&app_profile.mode, bind_addr, telemetry, events)?;
     let port = bootstrap_http_port(app_profile.http_port)?;
-    Ok(SocketAddr::new(app_profile.bind_addr, port))
+    Ok(SocketAddr::new(bind_addr, port))
 }
 
 fn bootstrap_http_port(http_port: i32) -> AppResult<u16> {

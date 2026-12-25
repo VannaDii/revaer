@@ -1,0 +1,49 @@
+# Revaer with its own PostgreSQL. docs/platform/first-start.md explains every step.
+name: revaer
+
+services:
+  postgres:
+    # PostgreSQL 18.6, the version Revaer is tested on. `rv policy` keeps it equal
+    # to the pin in .github/build-inputs.env. Any PostgreSQL from 18 on works.
+    image: docker.io/library/postgres@sha256:afc7e2d441324c0388fa80c3d24f733b4194a4eb7f47dd8ee2b08eb1a24a647c
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD_FILE: /run/secrets/database-admin-password
+    secrets:
+      - database-admin-password
+    volumes:
+      - database:/var/lib/postgresql
+    healthcheck:
+      # Over TCP, because the server that prepares a new volume listens only on its socket.
+      test: ["CMD", "pg_isready", "--host=127.0.0.1", "--username=postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+
+  revaer:
+    image: ${REVAER_IMAGE:?set REVAER_IMAGE to the Revaer image to run}
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      REVAER_DATABASE_ADMIN_URL: postgres://postgres@postgres:5432/postgres
+      REVAER_DATABASE_ADMIN_PASSWORD_FILE: /run/secrets/database-admin-password
+      REVAER_BIND_ADDR: 0.0.0.0
+      REVAER_MEDIA_WORKSPACE_ROOT: /data/workspace
+    secrets:
+      - database-admin-password
+    ports:
+      - "7070:7070"
+    volumes:
+      - config:/config
+      - data:/data
+
+volumes:
+  database:
+  config:
+  data:
+
+secrets:
+  database-admin-password:
+    file: ./secrets/database-admin-password
