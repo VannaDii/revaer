@@ -129,6 +129,7 @@ from .tasks.database_rebaseline import (
     DatabasePrefix,
     StackChangedLines,
 )
+from .tasks.database_versions import DatabaseVersionTest
 from .tasks.dependabot import DependabotAutoMerge
 from .tasks.development import Development, Zombies
 from .tasks.docs import DocsGuard, DocsPrepare
@@ -256,6 +257,7 @@ COMMANDS: dict[str, Callable[[Context], TaskResult]] = {
     "test-runtime-shutdown": TestRuntimeShutdown.run,
     "lint-runtime-shutdown": LintRuntimeShutdown.run,
     "test-features-min": TestFeaturesMinimal.run,
+    "db-version-test": DatabaseVersionTest.run,
     "db-migrate": DatabaseMigrate.run,
     "db-test-init": DatabaseTestInit.run,
     "db-test-drop": DatabaseTestDrop.run,

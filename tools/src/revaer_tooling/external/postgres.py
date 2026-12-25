@@ -5,7 +5,7 @@ import stat
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ..database.contract import PostgresPin
+from ..database.contract import LEGACY_DATA, PostgresPin, release_pattern
 from ..errors import ToolingError
 from ..json_data import JsonObject, array_value, decode, object_value, string_value
 from ..process import Completed
@@ -110,8 +110,8 @@ class PostgresDocker(ExternalTool):
                 capture=True,
                 timeout=120,
             ).stdout.strip()
-            expected = f"{executable} (PostgreSQL) {pin.version}"
-            if actual not in (expected, expected + " (Debian 18.6-1.pgdg12+2)"):
+            expected = re.escape(f"{executable} (PostgreSQL) ") + release_pattern(pin.version)
+            if not re.fullmatch(expected, actual):
                 raise ToolingError(f"Pinned proof image has an unexpected {executable} version")
 
     def create(self, args: ProofContainerArgs) -> str:
@@ -141,7 +141,7 @@ class PostgresDocker(ExternalTool):
                     "--env",
                     f"POSTGRES_DB={identifier(args.database)}",
                     "--env",
-                    "PGDATA=/var/lib/postgresql/18/docker",
+                    f"PGDATA={args.pin.data_directory}",
                     "--env",
                     "POSTGRES_INITDB_ARGS=--locale=C --encoding=UTF8 --data-checksums",
                     "--env",
@@ -169,7 +169,7 @@ class PostgresDocker(ExternalTool):
         if (
             mount.get("Type") != "volume"
             or mount.get("RW") is not True
-            or mount.get("Destination") != "/var/lib/postgresql"
+            or mount.get("Destination") not in ("/var/lib/postgresql", LEGACY_DATA)
         ):
             raise ToolingError("Proof container data mount differs from the owned volume contract")
         name = string_value(mount.get("Name"))

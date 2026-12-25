@@ -27,7 +27,7 @@ applyTo:
 
 - Factory reset truncates its complete quoted table inventory in one statement, preserving cascade, identity reset and reseeding without repeatedly truncating dependent tables. Keep the migration bookkeeping table excluded.
 
-- The operator-approved runtime database is PostgreSQL 18.6, pinned by digest in `.github/build-inputs.env`. Sealing and read-only baseline verification require that exact server release; retain restricted-owner/runtime checks.
+- The runtime database is PostgreSQL 18 or newer. Sealing and read-only baseline verification refuse an older server and name the version found and the version needed; the baseline records the version the database was set up on. PostgreSQL 18.6, pinned by digest in `.github/build-inputs.env`, is the tested default, and the pristine catalog snapshot belongs to that exact release. Retain restricted-owner/runtime checks.
 
 - Configuration bootstrap verifies the packaged baseline without applying migrations. Runtime stores construct from the verified caller-owned pool; their construction performs no database operations.
 

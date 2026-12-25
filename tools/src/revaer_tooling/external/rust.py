@@ -28,6 +28,13 @@ class AppRegression(StrEnum):
     BOOTSTRAP = "bootstrap"
 
 
+class ServerVersionTest(StrEnum):
+    """What the application must do on a server at either end of the supported range."""
+
+    STARTS = "bootstrap::runtime_tests::e2e_serving_joins_runtime_on_unix_shutdown_signals"
+    REFUSES = "bootstrap::runtime_tests::older_postgres_is_refused_by_startup_and_by_the_schema"
+
+
 class DatabaseProbe(StrEnum):
     POOL = "pool"
     CANCELLATION = "cancellation"
@@ -199,6 +206,29 @@ class Cargo(ExternalTool):
             result.stdout,
         ):
             raise ToolingError(f"Application regression group {group.name} ran no passing tests")
+        return result
+
+    def server_version_test(self, selected: ServerVersionTest, env: Mapping[str, str]) -> Completed:
+        """Run one exact application test against the server selected by the caller."""
+        result = self._invoke(
+            (
+                "--config",
+                'build.rustflags=["-Dwarnings"]',
+                "test",
+                "--locked",
+                "--package",
+                "revaer-app",
+                "--lib",
+                selected.value,
+                "--",
+                "--exact",
+                "--include-ignored",
+            ),
+            env=env,
+            capture=True,
+        )
+        if not re.search(r"(?m)^test result: ok\. 1 passed; 0 failed; 0 ignored;", result.stdout):
+            raise ToolingError(f"Server version test {selected.name} did not run and pass")
         return result
 
     def shutdown_tests(self, minimal: bool) -> Completed:

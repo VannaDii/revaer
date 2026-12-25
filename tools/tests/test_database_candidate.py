@@ -214,6 +214,20 @@ def test_dump_metadata_and_source_identity_cannot_drift(source: bytes) -> None:
         normalize_dump(source, "18.6")
 
 
+@pytest.mark.parametrize(
+    "suffix,accepted",
+    ((b" (Debian 18.6-1.pgdg12+2)", True), (b" (Debian 18.7-1.pgdg12+2)", False), (b"1", False)),
+)
+def test_dump_package_suffix_must_name_the_pinned_release(suffix: bytes, accepted: bool) -> None:
+    source = DUMP.replace(b"18.6\n", b"18.6" + suffix + b"\n")
+    assert source != DUMP
+    if accepted:
+        assert suffix in normalize_dump(source, "18.6")
+    else:
+        with pytest.raises(ToolingError, match="pinned server/client version"):
+            normalize_dump(source, "18.6")
+
+
 def test_sqlx_table_name_inside_routine_is_not_mistaken_for_metadata() -> None:
     source = DUMP + b"-- caller inspects '_sqlx_migrations' by name\n"
     assert b"'_sqlx_migrations'" in normalize_dump(source, "18.6")

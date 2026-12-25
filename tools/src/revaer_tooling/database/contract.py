@@ -16,6 +16,7 @@ BUILD_INPUTS = ".github/build-inputs.env"
 MIGRATIONS = "crates/revaer-data/migrations"
 INITIALIZER = "crates/revaer-data/init.sql"
 OUTPUT = "target/database-rebaseline"
+LEGACY_DATA = "/var/lib/postgresql/data"
 CONFIG_KEYS = frozenset(
     (
         "TRANSITION_PHASE",
@@ -103,15 +104,60 @@ class PostgresPin:
 
     @staticmethod
     def load(values: dict[str, str]) -> "PostgresPin":
-        image = required(values, "POSTGRES_REBASELINE_IMAGE")
-        version = required(values, "POSTGRES_REBASELINE_VERSION")
-        if not re.fullmatch(r"docker\.io/library/postgres@sha256:[0-9a-f]{64}", image):
-            raise ToolingError("POSTGRES_REBASELINE_IMAGE must pin a fully qualified SHA-256 image")
-        if not re.fullmatch(r"18\.[0-9]+", version):
+        pin = PostgresPin.named(values, "POSTGRES_REBASELINE")
+        if pin.major != 18:
             raise ToolingError(
                 "POSTGRES_REBASELINE_VERSION must pin an exact PostgreSQL 18 release"
             )
+        return pin
+
+    @staticmethod
+    def named(values: dict[str, str], name: str) -> "PostgresPin":
+        image = required(values, name + "_IMAGE")
+        version = required(values, name + "_VERSION")
+        if not re.fullmatch(r"docker\.io/library/postgres@sha256:[0-9a-f]{64}", image):
+            raise ToolingError(f"{name}_IMAGE must pin a fully qualified SHA-256 image")
+        if not re.fullmatch(r"[1-9][0-9]\.[0-9]{1,2}", version):
+            raise ToolingError(f"{name}_VERSION must pin an exact PostgreSQL release")
         return PostgresPin(image, version)
+
+    @property
+    def major(self) -> int:
+        return int(self.version.split(".")[0])
+
+    @property
+    def version_num(self) -> int:
+        """The number the server reports as `server_version_num`."""
+        return self.major * 10_000 + int(self.version.split(".")[1])
+
+    @property
+    def data_directory(self) -> str:
+        # The official image moved its volume to the parent directory in 18.
+        return f"/var/lib/postgresql/{self.major}/docker" if self.major >= 18 else LEGACY_DATA
+
+
+@dataclass(frozen=True)
+class SupportedVersions:
+    """The releases on either side of the supported range that the app is tested on."""
+
+    newest: PostgresPin
+    unsupported: PostgresPin
+
+    @staticmethod
+    def load(values: dict[str, str]) -> "SupportedVersions":
+        newest = PostgresPin.named(values, "POSTGRES_NEWEST")
+        unsupported = PostgresPin.named(values, "POSTGRES_UNSUPPORTED")
+        if newest.version_num < PostgresPin.load(values).version_num:
+            raise ToolingError("POSTGRES_NEWEST_VERSION must not be older than the tested default")
+        if unsupported.major >= 18:
+            raise ToolingError("POSTGRES_UNSUPPORTED_VERSION must be older than PostgreSQL 18")
+        return SupportedVersions(newest, unsupported)
+
+
+def release_pattern(version: str) -> str:
+    """Match one exact release, with or without its Debian package suffix."""
+    exact = re.escape(version)
+    return rf"{exact}(?: \(Debian {exact}-[0-9]+\.pgdg[0-9]+\+[0-9]+\))?"
 
 
 @dataclass(frozen=True)

@@ -5,23 +5,26 @@ import re
 
 from ...errors import ToolingError
 from ...json_data import JsonObject, array_value, decode_unique, object_value, string_value
+from ..contract import PostgresPin
 from ..postgres import Connection
 from .query import Query, literal
 from .spec import Specification
 
-IDENTITY: JsonObject = {
-    "kind": "identity",
-    "database": "<database>",
-    "owner": "<database_owner>",
-    "server_version_num": "180006",
-    "encoding": "UTF8",
-    "collate": "C",
-    "ctype": "C",
-    "integer_datetimes": "on",
-    "standard_conforming_strings": "on",
-    "data_checksums": "on",
-    "owner_valid": True,
-}
+
+def identity(pin: PostgresPin) -> JsonObject:
+    return {
+        "kind": "identity",
+        "database": "<database>",
+        "owner": "<database_owner>",
+        "server_version_num": str(pin.version_num),
+        "encoding": "UTF8",
+        "collate": "C",
+        "ctype": "C",
+        "integer_datetimes": "on",
+        "standard_conforming_strings": "on",
+        "data_checksums": "on",
+        "owner_valid": True,
+    }
 
 
 def records(source: str) -> list[JsonObject]:
@@ -45,9 +48,15 @@ def validate_row(row: JsonObject) -> None:
 
 class Snapshot:
     def __init__(
-        self, connection: Connection, database: str, owner: str, spec: Specification
+        self,
+        connection: Connection,
+        database: str,
+        owner: str,
+        spec: Specification,
+        pin: PostgresPin,
     ) -> None:
         self.connection, self.database, self.owner, self.spec = connection, database, owner, spec
+        self.pin = pin
         self.query = Query(spec)
         self.inventory: dict[str, tuple[tuple[str, str], ...]] = {}
         for row in records(self.sql(self.query.inventory())):
@@ -106,12 +115,16 @@ class Snapshot:
 
     def read(self, prefix: str = "") -> bytes:
         values = records(self.sql(self.batch(prefix)))
-        if not values or values[0] != IDENTITY or values[0].get("owner_valid") is not True:
+        if (
+            not values
+            or values[0] != identity(self.pin)
+            or values[0].get("owner_valid") is not True
+        ):
             raise ToolingError("Unsupported pristine PostgreSQL or owner identity")
         catalogs = values[1:]
         if tuple(row.get("catalog") for row in catalogs) != tuple(self.spec.columns):
             raise ToolingError("Incomplete pristine catalog result")
-        output = ["#postgres-pristine\t18.6\t<database>\t<database_owner>\n"]
+        output = [f"#postgres-pristine\t{self.pin.version}\t<database>\t<database_owner>\n"]
         for record in catalogs:
             if record.get("kind") != "rows" or record.keys() != {"kind", "catalog", "rows"}:
                 raise ToolingError("Malformed pristine catalog rows")

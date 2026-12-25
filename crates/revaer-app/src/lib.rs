@@ -54,6 +54,8 @@ mod rss_feed;
 mod rss_poll;
 /// Cooperative background runtime shutdown helpers.
 pub mod runtime_shutdown;
+mod startup;
 
 pub use bootstrap::{run_app, run_app_with_database_url};
 pub use error::{AppError, AppResult};
+pub use startup::startup_exit_code;

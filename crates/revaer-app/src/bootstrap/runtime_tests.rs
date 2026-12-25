@@ -2,11 +2,16 @@ use std::net::{IpAddr, TcpListener};
 use std::process::Command;
 use std::sync::LazyLock;
 
-use super::{compliance_tests::fixture_metadata, run_app_with_compliance_loader};
-use crate::{AppError, AppResult};
+use super::{
+    BootstrapDependencies, compliance_tests::fixture_metadata, run_app_with_compliance_loader,
+};
+use crate::{AppError, AppResult, startup_exit_code};
 use anyhow::Result;
 use revaer_config::{AppMode, ConfigService, SettingsChangeset, SettingsFacade};
+use revaer_data::baseline::verify_runtime_pool;
 use revaer_test_support::postgres::start_postgres;
+use sqlx::postgres::PgDatabaseError;
+use sqlx::{Connection, PgConnection};
 use tokio::sync::{Mutex, MutexGuard};
 use tokio::time::{Duration, timeout};
 
@@ -93,9 +98,167 @@ async fn e2e_serving_joins_runtime_on_unix_shutdown_signals() -> Result<()> {
         );
         workspace.close()?;
     }
+    // The seal keeps the version this server really has, whichever release it is.
+    let server: i32 = service
+        .pool()
+        .acquire()
+        .await?
+        .server_version_num()
+        .ok_or_else(|| anyhow::anyhow!("server reported no version"))?
+        .try_into()?;
+    let baseline = verify_runtime_pool(service.pool()).await?;
+    assert_eq!(baseline.postgres_version_num(), server);
     drop(service);
     postgres.close()?;
     Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires rv db-version-test and a PostgreSQL server older than 18"]
+async fn older_postgres_is_refused_by_startup_and_by_the_schema() -> Result<()> {
+    let _guard = bootstrap_test_guard().await;
+    let mut postgres = start_postgres()?;
+    let connection = PgConnection::connect(postgres.connection_string()).await?;
+    let server = connection
+        .server_version_num()
+        .ok_or_else(|| anyhow::anyhow!("server reported no version"))?;
+    connection.close().await?;
+    let message = format!(
+        "PostgreSQL {}.{} is not supported; Revaer needs PostgreSQL 18 or newer",
+        server / 10_000,
+        server % 10_000
+    );
+
+    let workspace = tempfile::TempDir::new()?;
+    let output = Command::new(std::env::current_exe()?)
+        .args(["--exact", E2E_SERVING_ENTRY, "--nocapture"])
+        .env(E2E_SERVING_ENV, "1")
+        .env("DATABASE_URL", postgres.connection_string())
+        .env("REVAER_MEDIA_WORKSPACE_ROOT", workspace.path())
+        .output()?;
+    let diagnostic = String::from_utf8(output.stderr)?;
+    assert!(!output.status.success(), "{diagnostic}");
+    assert!(diagnostic.contains(&message), "{diagnostic}");
+
+    let refused = BootstrapDependencies::from_database_url_with_workspace_root(
+        postgres.connection_string().to_owned(),
+        workspace.path().to_path_buf(),
+        fixture_metadata()?,
+    )
+    .await
+    .map(drop);
+    let mut printed = Vec::new();
+    assert_eq!(
+        startup_exit_code(refused, &mut printed),
+        std::process::ExitCode::FAILURE
+    );
+    assert_eq!(
+        String::from_utf8(printed)?,
+        format!("Revaer could not start: {message}\n")
+    );
+
+    let sealed = postgres
+        .initialize_runtime(include_str!("../../../revaer-data/init.sql"))
+        .await;
+    let refused = sealed
+        .err()
+        .ok_or_else(|| anyhow::anyhow!("an older server was sealed"))?;
+    let database = refused
+        .downcast_ref::<sqlx::Error>()
+        .and_then(sqlx::Error::as_database_error)
+        .and_then(|error| error.try_downcast_ref::<PgDatabaseError>())
+        .ok_or_else(|| anyhow::anyhow!("the schema failed for another reason: {refused:#}"))?;
+    assert_eq!(database.detail(), Some("postgres_identity_unsupported"));
+    assert_eq!(database.hint(), Some(message.as_str()));
+
+    postgres
+        .apply_fixture_script(
+            include_str!("../../../../scripts/tests/database-older-server-unsealed.sql"),
+            &[],
+        )
+        .await?;
+    postgres.close()
+}
+
+/// Startup prints the error's debug form and may log its causes, so none of them may
+/// carry any part of the connection string.
+#[tokio::test]
+async fn startup_failures_never_name_the_database_password() -> Result<()> {
+    const PASSWORD: &str = "do-not-print-this";
+    let _guard = bootstrap_test_guard().await;
+    let postgres = start_postgres()?;
+    let mut unsealed = reqwest::Url::parse(postgres.connection_string())?;
+    if unsealed.password().is_none() {
+        unsealed
+            .set_password(Some(PASSWORD))
+            .map_err(|()| anyhow::anyhow!("test database URL takes no password"))?;
+    }
+    let mut unknown_login = unsealed.clone();
+    unknown_login
+        .set_username("revaer_unknown_login")
+        .map_err(|()| anyhow::anyhow!("test database URL takes no login"))?;
+    unknown_login
+        .set_password(Some(PASSWORD))
+        .map_err(|()| anyhow::anyhow!("test database URL takes no password"))?;
+    let hangs_up = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await?;
+    let address = hangs_up.local_addr()?;
+    let hanging_up = tokio::spawn(async move { while hangs_up.accept().await.is_ok() {} });
+
+    let unsealed_password = unsealed
+        .password()
+        .ok_or_else(|| anyhow::anyhow!("test database URL has no password"))?
+        .to_owned();
+
+    for (case, password, database_url) in [
+        (
+            "an unescaped slash in the password",
+            PASSWORD,
+            format!("postgres://owner:{PASSWORD}/rest@127.0.0.1/revaer"),
+        ),
+        (
+            "a port that is not a number",
+            PASSWORD,
+            format!("postgres://owner:{PASSWORD}@127.0.0.1:port/revaer"),
+        ),
+        (
+            "a server that hangs up",
+            PASSWORD,
+            format!("postgres://owner:{PASSWORD}@{address}/revaer"),
+        ),
+        ("an unknown login", PASSWORD, unknown_login.to_string()),
+        (
+            "a database without the schema",
+            unsealed_password.as_str(),
+            unsealed.to_string(),
+        ),
+    ] {
+        assert!(database_url.contains(password), "{case}");
+        let workspace = tempfile::TempDir::new()?;
+        let error = timeout(
+            BOOTSTRAP_BIND_FAILURE_TIMEOUT,
+            BootstrapDependencies::from_database_url_with_workspace_root(
+                database_url,
+                workspace.path().to_path_buf(),
+                fixture_metadata()?,
+            ),
+        )
+        .await?
+        .err()
+        .ok_or_else(|| anyhow::anyhow!("startup accepted {case}"))?;
+        assert!(matches!(error, AppError::Config { .. }), "{case}");
+        let mut printed = format!("{error:?}");
+        let mut cause: Option<&dyn std::error::Error> = Some(&error);
+        while let Some(current) = cause {
+            printed.push('\n');
+            printed.push_str(&current.to_string());
+            cause = current.source();
+        }
+        assert!(!printed.contains(password), "{case} printed the password");
+        assert!(!printed.contains("://"), "{case} printed the address");
+        workspace.close()?;
+    }
+    hanging_up.abort();
+    postgres.close()
 }
 
 #[test]

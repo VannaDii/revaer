@@ -4,7 +4,8 @@ use sqlx::FromRow;
 use super::BaselineReadReason;
 
 const CONTRACT_VERSION: i16 = 1;
-const POSTGRES_VERSION_NUM: i32 = 180_006;
+/// The oldest `PostgreSQL` release Revaer runs on. Newer releases are accepted.
+pub(super) const MINIMUM_POSTGRES_VERSION_NUM: i32 = 180_000;
 
 #[derive(FromRow)]
 pub(super) struct BaselineRow {
@@ -42,7 +43,7 @@ impl VerifiedBaseline {
         &self.init_sha256
     }
 
-    /// Return the admitted `PostgreSQL` version number recorded by the baseline.
+    /// Return the `PostgreSQL` version number the database was set up on.
     #[must_use]
     pub const fn postgres_version_num(&self) -> i32 {
         self.postgres_version_num
@@ -78,7 +79,7 @@ pub(super) fn verify(
         .init_sha256
         .try_into()
         .map_err(|_| BaselineReadReason::BaselineShapeInvalid)?;
-    if row.postgres_version_num != POSTGRES_VERSION_NUM {
+    if row.postgres_version_num < MINIMUM_POSTGRES_VERSION_NUM {
         return Err(BaselineReadReason::PostgresIdentityUnsupported);
     }
     validate_role(&row.schema_owner_role)

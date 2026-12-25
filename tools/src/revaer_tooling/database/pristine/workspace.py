@@ -11,9 +11,7 @@ from ...filesystem import FileSystem
 from ...json_data import Json, JsonObject
 from ..contract import BUILD_INPUTS, PostgresPin, assignments, owned_path
 from ..postgres import Connection
-from .snapshot import IDENTITY, Snapshot
-
-EXPECTED = "config/postgres-pristine-18.6.tsv"
+from .snapshot import Snapshot, identity
 
 
 @dataclass(frozen=True)
@@ -23,10 +21,15 @@ class Workspace:
 
     @staticmethod
     def load(root: Path, fs: FileSystem) -> "Workspace":
-        pin = PostgresPin.load(assignments(root, fs, BUILD_INPUTS))
-        if pin.version != "18.6":
-            raise ToolingError("Pristine PostgreSQL input must pin the approved 18.6 release")
-        return Workspace(root, pin)
+        return Workspace(root, PostgresPin.load(assignments(root, fs, BUILD_INPUTS)))
+
+    @property
+    def snapshot_name(self) -> str:
+        return f"postgres-pristine-{self.postgres.version}.tsv"
+
+    @property
+    def expected(self) -> str:
+        return f"config/{self.snapshot_name}"
 
     @property
     def output(self) -> Path:
@@ -67,7 +70,7 @@ def provenance(
         "postgres_image": workspace.postgres.image,
         "postgres_version": workspace.postgres.version,
         "image_identity": image,
-        "database_identity": IDENTITY,
+        "database_identity": identity(workspace.postgres),
         "snapshot_sha256": hashlib.sha256(source).hexdigest(),
         "snapshot_bytes": len(source),
         "snapshot_lines": source.count(b"\n"),
@@ -86,5 +89,5 @@ def provenance(
 
 
 def publish(workspace: Workspace, fs: FileSystem, source: bytes, evidence: JsonObject) -> None:
-    fs.write_bytes(workspace.output / "postgres-pristine-18.6.tsv", source, 0o600)
+    fs.write_bytes(workspace.output / workspace.snapshot_name, source, 0o600)
     fs.write(workspace.output / "provenance.json", json.dumps(evidence, indent=2) + "\n", 0o600)

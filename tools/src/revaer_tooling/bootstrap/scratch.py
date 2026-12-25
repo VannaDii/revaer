@@ -19,6 +19,7 @@ def uses_test_scratch(name: str) -> bool:
         "script-coverage",
         "helm-lint",
         "runbook",
+        "db-version-test",
     )
 
 

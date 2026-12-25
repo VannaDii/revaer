@@ -111,9 +111,22 @@ def required_check_findings(
             runs(initialized, "ui-e2e-app-test"),
             "Feature Matrix must exercise initialized application fixtures",
         )
+        versions = policy.step(feature, "PostgreSQL version support")
+        policy.require(
+            runs(versions, "db-version-test"),
+            "Feature Matrix must start the application on the newest and an unsupported PostgreSQL",
+        )
+        policy.require(
+            "if" not in versions,
+            "the PostgreSQL version support step must not be conditionally skipped",
+        )
         policy.order(
             feature,
-            ("Single-init application fixtures", "Feature matrix tests (no default features)"),
+            (
+                "Single-init application fixtures",
+                "PostgreSQL version support",
+                "Feature matrix tests (no default features)",
+            ),
         )
         for job_value in mapping(policy.document.get("jobs")).values():
             policy.require(

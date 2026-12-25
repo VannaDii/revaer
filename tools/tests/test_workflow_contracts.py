@@ -463,6 +463,10 @@ def test_single_init_workflow_requires_fixture_gate_and_rejects_migration(fixtur
             "run": "uv run --locked -- rv ui-e2e-app-test",
         },
     )
+    feature_steps.insert(
+        index + 1,
+        {"name": "PostgreSQL version support", "run": "uv run --locked -- rv db-version-test"},
+    )
     feature["steps"] = list[Value](feature_steps)
     for job in mapping(fixture.documents[".github/workflows/pr.yml"].get("jobs")).values():
         selected = mapping(job)
@@ -474,6 +478,16 @@ def test_single_init_workflow_requires_fixture_gate_and_rejects_migration(fixtur
     findings = required_check_findings(fixture.documents, fixture.contexts, True, single_init=True)
     assert any("initialized application fixtures" in item for item in findings)
     assert any("historical migrations" in item for item in findings)
+    versions = fixture.step("pr", "feature-matrix", "PostgreSQL version support")
+    versions["if"] = "false"
+    findings = required_check_findings(fixture.documents, fixture.contexts, True, single_init=True)
+    assert any("must not be conditionally skipped" in item for item in findings)
+    del versions["if"]
+    feature["steps"] = [
+        step for step in steps(feature) if step.get("name") != "PostgreSQL version support"
+    ]
+    findings = required_check_findings(fixture.documents, fixture.contexts, True, single_init=True)
+    assert any("newest and an unsupported PostgreSQL" in item for item in findings)
 
 
 @pytest.mark.parametrize("field", ("path", "key"))

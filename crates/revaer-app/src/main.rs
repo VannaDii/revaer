@@ -16,23 +16,13 @@
 //! Binary entrypoint that wires the Revaer services together and launches the
 //! async orchestrators.
 
-use revaer_app::{AppError, AppResult, run_app_with_database_url};
-use std::process::{ExitCode, Termination};
+use revaer_app::{AppError, AppResult, run_app_with_database_url, startup_exit_code};
+use std::process::ExitCode;
 
 /// Bootstraps the Revaer application and blocks until shutdown.
 #[tokio::main]
 async fn main() -> ExitCode {
-    startup_exit_code(run_entrypoint().await)
-}
-
-fn startup_exit_code(result: AppResult<()>) -> ExitCode {
-    match result {
-        // The synchronous preflight already attempted its one bounded diagnostic.
-        Err(AppError::Compliance { .. } | AppError::ComplianceDiagnostic { .. }) => {
-            ExitCode::FAILURE
-        }
-        other => other.report(),
-    }
+    startup_exit_code(run_entrypoint().await, &mut std::io::stderr())
 }
 
 async fn run_entrypoint() -> AppResult<()> {
@@ -53,6 +43,7 @@ mod tests {
     #[test]
     fn compliance_errors_exit_unsuccessfully_without_error_reporting() {
         use revaer_api::app::compliance::ComplianceMetadataError;
+        let mut diagnostic = Vec::new();
         for source in [
             ComplianceMetadataError::Read {
                 source: std::io::ErrorKind::NotFound.into(),
@@ -65,7 +56,7 @@ mod tests {
             ComplianceMetadataError::InvalidDigest,
         ] {
             assert_eq!(
-                startup_exit_code(Err(AppError::Compliance { source })),
+                startup_exit_code(Err(AppError::Compliance { source }), &mut diagnostic),
                 ExitCode::FAILURE
             );
         }
@@ -73,20 +64,43 @@ mod tests {
         assert!(json_error.is_err());
         if let Err(source) = json_error {
             assert_eq!(
-                startup_exit_code(Err(AppError::Compliance {
-                    source: ComplianceMetadataError::MalformedJson { source },
-                })),
+                startup_exit_code(
+                    Err(AppError::Compliance {
+                        source: ComplianceMetadataError::MalformedJson { source },
+                    }),
+                    &mut diagnostic
+                ),
                 ExitCode::FAILURE
             );
         }
         assert_eq!(
-            startup_exit_code(Err(AppError::ComplianceDiagnostic {
-                compliance: ComplianceMetadataError::MissingDigest,
-                source: std::io::ErrorKind::BrokenPipe.into(),
-            })),
+            startup_exit_code(
+                Err(AppError::ComplianceDiagnostic {
+                    compliance: ComplianceMetadataError::MissingDigest,
+                    source: std::io::ErrorKind::BrokenPipe.into(),
+                }),
+                &mut diagnostic
+            ),
             ExitCode::FAILURE
         );
-        assert_eq!(startup_exit_code(Ok(())), ExitCode::SUCCESS);
+        assert!(diagnostic.is_empty());
+    }
+
+    #[test]
+    fn failures_other_than_a_refused_server_print_no_extra_line() {
+        let mut diagnostic = Vec::new();
+        let missing = AppError::MissingEnv {
+            name: "DATABASE_URL",
+        };
+        assert_eq!(
+            startup_exit_code(Err(missing), &mut diagnostic),
+            ExitCode::FAILURE
+        );
+        assert_eq!(
+            startup_exit_code(Ok(()), &mut diagnostic),
+            ExitCode::SUCCESS
+        );
+        assert!(diagnostic.is_empty());
     }
 
     #[tokio::test]

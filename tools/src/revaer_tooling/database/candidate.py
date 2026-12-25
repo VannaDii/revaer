@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from ..errors import ToolingError
 from ..external.database import Sqlx
 from ..external.postgres import DumpArgs
-from .contract import MIGRATIONS, Contract, Corpus, Phase
+from .contract import MIGRATIONS, Contract, Corpus, Phase, release_pattern
 from .final_sql import ASSEMBLY_HEADER, FinalSql
 from .postgres import Connection, ProofDatabase
 
@@ -44,11 +44,8 @@ def normalize_dump(source: bytes, version: str) -> bytes:
         if forbidden in normalized:
             raise ToolingError("PostgreSQL dump contains migration metadata or proof identities")
     for prefix in (b"-- Dumped from database version ", b"-- Dumped by pg_dump version "):
-        headers = (
-            prefix + version.encode() + b"\n",
-            prefix + version.encode() + b" (Debian 18.6-1.pgdg12+2)\n",
-        )
-        if not any(header in normalized for header in headers):
+        header = b"^" + prefix + release_pattern(version).encode() + b"$"
+        if not re.search(header, normalized, re.M):
             raise ToolingError("PostgreSQL dump does not identify the pinned server/client version")
     if not re.search(
         rb"CREATE (?:OR REPLACE )?FUNCTION revaer_config\.factory_reset\(\)", normalized

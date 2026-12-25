@@ -1,5 +1,6 @@
 """Bind ingestion evidence to exact native bodies, signatures and reviewed deltas."""
 
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -54,8 +55,9 @@ class VerifiedInventory:
 
 
 def routines(snapshot: JsonObject) -> dict[str, JsonObject]:
-    if snapshot.get("version") != "180006":
-        raise ToolingError("Ingestion proof requires PostgreSQL 18.6")
+    version = string_value(snapshot.get("version"))
+    if not re.fullmatch(r"[0-9]{6}", version) or int(version) < 180000:
+        raise ToolingError("Ingestion proof requires PostgreSQL 18 or newer")
     rows = [object_value(row) for row in array_value(snapshot.get("routines"))]
     names = [string_value(row.get("name")) for row in rows]
     if sorted(names) != sorted(HELPERS):

@@ -14,6 +14,8 @@ from revaer_tooling.database.contract import (
     OUTPUT,
     Contract,
     Phase,
+    PostgresPin,
+    SupportedVersions,
     owned_path,
 )
 from revaer_tooling.errors import ToolingError
@@ -212,6 +214,48 @@ def test_postgresql_inputs_require_the_reviewed_major_and_digest(
     change(contract_root, old, new, BUILD_INPUTS)
     with pytest.raises(ToolingError):
         load(contract_root)
+
+
+def version_pins(**changes: str) -> dict[str, str]:
+    image = "docker.io/library/postgres@sha256:"
+    return {
+        "POSTGRES_REBASELINE_IMAGE": image + "a" * 64,
+        "POSTGRES_REBASELINE_VERSION": "18.6",
+        "POSTGRES_NEWEST_IMAGE": image + "b" * 64,
+        "POSTGRES_NEWEST_VERSION": "19.0",
+        "POSTGRES_UNSUPPORTED_IMAGE": image + "c" * 64,
+        "POSTGRES_UNSUPPORTED_VERSION": "17.12",
+        **changes,
+    }
+
+
+def test_version_pins_describe_the_servers_around_the_supported_range() -> None:
+    values = version_pins()
+    default, versions = PostgresPin.load(values), SupportedVersions.load(values)
+    assert [pin.version_num for pin in (versions.unsupported, default, versions.newest)] == [
+        170012,
+        180006,
+        190000,
+    ]
+    assert versions.unsupported.data_directory == "/var/lib/postgresql/data"
+    assert versions.newest.data_directory == "/var/lib/postgresql/19/docker"
+
+
+@pytest.mark.parametrize(
+    "name,value",
+    (
+        ("POSTGRES_NEWEST_IMAGE", "docker.io/library/postgres:19"),
+        ("POSTGRES_UNSUPPORTED_IMAGE", "docker.io/library/postgres:17"),
+        ("POSTGRES_NEWEST_VERSION", "19"),
+        ("POSTGRES_NEWEST_VERSION", "18.5"),
+        ("POSTGRES_UNSUPPORTED_VERSION", "18.0"),
+    ),
+)
+def test_version_pins_reject_floating_images_and_the_wrong_side_of_the_range(
+    name: str, value: str
+) -> None:
+    with pytest.raises(ToolingError, match=name):
+        SupportedVersions.load(version_pins(**{name: value}))
 
 
 def test_feature_development_allows_initializer_changes_but_keeps_corpus_frozen(

@@ -14,7 +14,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from ..assignments import literal_assignments
-from ..database.contract import PostgresPin
+from ..database.contract import SupportedVersions
 from ..errors import ToolingError
 from ..external.packages import ApkInstallArgs
 from ..filesystem import FileSystem
@@ -34,7 +34,11 @@ FIELDS = frozenset(
         "ALPINE_RUNTIME_PACKAGES",
     )
 )
-PROOF_FIELDS = frozenset(("POSTGRES_REBASELINE_IMAGE", "POSTGRES_REBASELINE_VERSION"))
+PROOF_FIELDS = frozenset(
+    f"POSTGRES_{name}_{kind}"
+    for name in ("REBASELINE", "NEWEST", "UNSUPPORTED")
+    for kind in ("IMAGE", "VERSION")
+)
 NATIVE_HASH_FIELDS = (
     "POSTGRES_NATIVE_APK_METADATA_SHA256",
     "POSTGRES_NATIVE_GDB_SHA256",
@@ -111,7 +115,7 @@ class BuildInputs:
         if values.keys() & PROOF_FIELDS:
             # The shared manifest also carries the database proof's pins. Its
             # typed owner validates them; image builds consume only their fields.
-            PostgresPin.load(values)
+            SupportedVersions.load(values)
         if values.keys() & FIELDS != FIELDS:
             raise ToolingError(
                 "Build manifest is missing inputs: " + ", ".join(sorted(FIELDS - values.keys()))

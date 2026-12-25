@@ -7,7 +7,7 @@ from ..context import Context, TaskResult
 from ..database.contract import read_owned
 from ..database.pristine.snapshot import Snapshot
 from ..database.pristine.spec import Specification
-from ..database.pristine.workspace import EXPECTED, Workspace, provenance, provision, publish
+from ..database.pristine.workspace import Workspace, provenance, provision, publish
 from ..errors import ToolingError
 from ..external.python import PytestArgs
 from .base import Task
@@ -17,7 +17,7 @@ def run(context: Context, *, validate: bool) -> TaskResult:
     workspace = Workspace.load(context.root, context.fs)
     context.fs.mkdir(workspace.output)
     with context.fs.lock(workspace.output / ".operation.lock"):
-        for name in ("postgres-pristine-18.6.tsv", "provenance.json"):
+        for name in (workspace.snapshot_name, "provenance.json"):
             context.fs.remove_owned(workspace.output / name, context.root)
         spec = Specification.load(
             context.fs, Path(__file__).parents[1] / "database/pristine/spec.json"
@@ -29,13 +29,13 @@ def run(context: Context, *, validate: bool) -> TaskResult:
             workspace, user="postgres", database="postgres", logical_wal=True
         ) as connection:
             database, owner = provision(connection, connection.container[:16])
-            snapshot = Snapshot(connection, database, owner, spec)
+            snapshot = Snapshot(connection, database, owner, spec, workspace.postgres)
             source = snapshot.read()
             evidence = provenance(workspace, snapshot, source, image, context.invoked_at)
         # Keep generated evidence even when the committed snapshot differs. It
         # describes this native read; validation still exits unsuccessfully.
         publish(workspace, context.fs, source, evidence)
-        if validate and source != read_owned(context.root, context.fs, EXPECTED):
+        if validate and source != read_owned(context.root, context.fs, workspace.expected):
             raise ToolingError("Committed pristine snapshot differs from the pinned image")
     lines = source.count(b"\n")
     if lines > 9_999:

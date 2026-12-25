@@ -209,12 +209,13 @@ source/build inputs.
 | Command | Behavior |
 | --- | --- |
 | `rv db-start` | Start or reuse the selected database, create the application database if absent, and apply migrations. |
+| `rv db-version-test` | Start the application on the pinned newest PostgreSQL, and check that the pinned older release is refused. Requires Docker. |
 | `rv db-migrate` | Apply pending migrations to an available database. |
 | `rv db-reset` | Verify managed ownership, then ask SQLx to drop/recreate the application database and apply migrations. |
 | `rv db-seed` | Run the start/migration sequence, then apply the development seed in one transaction. |
 
 With no supplied connection URL, database commands use the local `revaer`
-application database and `db-start` manages the pinned PostgreSQL 18.6 container.
+application database and `db-start` manages the pinned default PostgreSQL container.
 With a supplied `DATABASE_URL` or `REVAER_TEST_DATABASE_URL`, lifecycle ownership defaults
 to the caller: `db-start` checks readiness and runs SQLx against that connection.
 It does not create or replace a Docker container in that mode.
