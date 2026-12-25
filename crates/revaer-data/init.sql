@@ -1,13 +1,10 @@
 -- Revaer pre-v1 packaged database baseline.
 -- Frozen migration corpus SHA-256: 966d3a286c7fb6f221987fd4906e9fc25cd19fe4729afd70405dee6b72a6bbac
--- Generated with PostgreSQL 16.14 from docker.io/library/postgres@sha256:57c72fd2a128e416c7fcc499958864df5301e940bca0a56f58fddf30ffc07777
+-- Requires PostgreSQL 18 or newer; sealing refuses an older server.
 --
 -- PostgreSQL database dump
 --
 
-
--- Dumped from database version 16.14
--- Dumped by pg_dump version 16.14
 
 SET client_encoding = 'UTF8';
 SET standard_conforming_strings = on;
@@ -46605,7 +46602,7 @@ CREATE TABLE revaer_system.database_baseline (
     CONSTRAINT database_baseline_singleton CHECK (baseline_id = 1),
     CONSTRAINT database_baseline_contract_v1 CHECK (contract_version = 1),
     CONSTRAINT database_baseline_sha256_length CHECK (octet_length(init_sha256) = 32),
-    CONSTRAINT database_baseline_postgres_18_6 CHECK (postgres_version_num = 180006),
+    CONSTRAINT database_baseline_postgres_minimum CHECK (postgres_version_num >= 180000),
     CONSTRAINT database_baseline_owner_nonempty CHECK (length(schema_owner_role::text) BETWEEN 1 AND 63),
     CONSTRAINT database_baseline_runtime_nonempty CHECK (length(runtime_role::text) BETWEEN 1 AND 63),
     CONSTRAINT database_baseline_distinct_roles CHECK (schema_owner_role <> runtime_role)
@@ -47187,7 +47184,8 @@ BEGIN
     IF baseline.baseline_id IS DISTINCT FROM 1
        OR baseline.contract_version IS DISTINCT FROM 1
        OR octet_length(baseline.init_sha256) IS DISTINCT FROM 32
-       OR baseline.postgres_version_num IS DISTINCT FROM 180006
+       OR baseline.postgres_version_num IS NULL
+       OR baseline.postgres_version_num < 180000
        OR baseline.schema_owner_role IS DISTINCT FROM current_user
        OR baseline.runtime_role IS NULL
        OR length(baseline.schema_owner_role::text) NOT BETWEEN 1 AND 63
@@ -47249,8 +47247,10 @@ BEGIN
     IF octet_length(init_sha256_input) IS DISTINCT FROM 32 THEN
         RAISE EXCEPTION USING MESSAGE = 'baseline_shape_invalid', DETAIL = 'baseline_shape_invalid', ERRCODE = 'P0001';
     END IF;
-    IF current_setting('server_version_num')::integer <> 180006 THEN
-        RAISE EXCEPTION USING MESSAGE = 'postgres_identity_unsupported', DETAIL = 'postgres_identity_unsupported', ERRCODE = 'P0001';
+    IF current_setting('server_version_num')::integer < 180000 THEN
+        RAISE EXCEPTION USING MESSAGE = 'postgres_identity_unsupported', DETAIL = 'postgres_identity_unsupported', ERRCODE = 'P0001',
+            HINT = format('PostgreSQL %s.%s is not supported; Revaer needs PostgreSQL 18 or newer',
+                current_setting('server_version_num')::integer / 10000, current_setting('server_version_num')::integer % 10000);
     END IF;
     IF runtime_role_input IS NULL OR octet_length(runtime_role_input) NOT BETWEEN 1 AND 63 THEN
         RAISE EXCEPTION USING MESSAGE = 'runtime_role_invalid', DETAIL = 'runtime_role_invalid', ERRCODE = 'P0001';

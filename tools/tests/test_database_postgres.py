@@ -16,7 +16,7 @@ from revaer_tooling.database.postgres import ProofDatabase
 from revaer_tooling.errors import ToolingError
 from revaer_tooling.external.postgres import DumpArgs, PostgresDocker, ProofContainerArgs, QueryArgs
 from revaer_tooling.filesystem import FileSystem
-from revaer_tooling.process import Completed
+from revaer_tooling.process import Completed, Invocation
 from test_database_contract import contract_root
 from test_external import RecordingRunner
 
@@ -146,6 +146,46 @@ def test_native_adapter_rejects_nonlocal_or_ambiguous_ports(tmp_path: Path, port
     docker = PostgresDocker(sys.executable, RecordingRunner(port), tmp_path, {})
     with pytest.raises(ToolingError, match="loopback"):
         docker.port(CONTAINER)
+
+
+@pytest.mark.parametrize("destination", ("/var/lib/postgresql", "/var/lib/postgresql/data"))
+def test_native_adapter_accepts_the_volume_of_new_and_old_images(
+    tmp_path: Path, destination: str
+) -> None:
+    mounts = json.dumps(
+        [{"Type": "volume", "RW": True, "Destination": destination, "Name": "b" * 64}]
+    )
+    docker = PostgresDocker(sys.executable, RecordingRunner(mounts), tmp_path, {})
+    assert docker.volumes(CONTAINER) == ("b" * 64,)
+
+
+@pytest.mark.parametrize(
+    "reported,accepted",
+    (
+        ("19.0", True),
+        ("19.0 (Debian 19.0-1.pgdg12+1)", True),
+        ("19.0 (Debian 18.6-1.pgdg12+2)", False),
+        ("19.0 (Debian 19.0-1.pgdg12+1) extra", False),
+        ("19.01", False),
+        ("18.6", False),
+    ),
+)
+def test_image_verification_requires_the_exact_pinned_release(
+    tmp_path: Path, reported: str, accepted: bool
+) -> None:
+    pin = PostgresPin("docker.io/library/postgres@sha256:" + "a" * 64, "19.0")
+
+    class Reporter(RecordingRunner):
+        def run(self, invocation: Invocation) -> Completed:
+            executable = invocation.argv[invocation.argv.index("--entrypoint") + 1]
+            return Completed(0, f"{executable} (PostgreSQL) {reported}\n")
+
+    docker = PostgresDocker(sys.executable, Reporter(), tmp_path, {})
+    if accepted:
+        docker.verify_image(pin)
+    else:
+        with pytest.raises(ToolingError, match="unexpected pg_dump version"):
+            docker.verify_image(pin)
 
 
 @pytest.mark.parametrize(

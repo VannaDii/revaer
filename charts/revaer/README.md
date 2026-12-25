@@ -138,7 +138,7 @@ completing that setup.
 
 ## Key Values
 
-- `database.url`: Inline PostgreSQL connection string used to create a Secret.
+- `database.url`: Inline PostgreSQL connection string used to create a Secret. The server must run PostgreSQL 18 or newer; on an older one Revaer refuses to start and names the version it found.
 - `database.existingSecret`: Existing Secret containing `DATABASE_URL`.
 - `image.repository`: Image repository to deploy.
 - `image.digest`: Required verified platform-image SHA-256 digest.

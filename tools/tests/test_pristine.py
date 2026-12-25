@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 from revaer_tooling.cli import COMMANDS, make_context
 from revaer_tooling.context import Options
+from revaer_tooling.database.contract import PostgresPin
 from revaer_tooling.database.postgres import Connection
 from revaer_tooling.database.pristine.query import Query
 from revaer_tooling.database.pristine.snapshot import Snapshot, records, validate_row
@@ -45,11 +46,12 @@ CASES = cases()
 class CatalogServer:
     connection: Connection
     spec: Specification
+    pin: PostgresPin
     counter: Iterator[int]
 
     def fresh(self) -> Snapshot:
         database, owner = provision(self.connection, f"{next(self.counter):x}")
-        return Snapshot(self.connection, database, owner, self.spec)
+        return Snapshot(self.connection, database, owner, self.spec, self.pin)
 
     def execute(self, snapshot: Snapshot, source: str) -> None:
         if source:
@@ -71,7 +73,11 @@ def catalogs(tmp_path_factory: pytest.TempPathFactory) -> Iterator[CatalogServer
     with native.open(
         workspace, user="postgres", database="postgres", logical_wal=True
     ) as connection:
-        yield CatalogServer(connection, spec, itertools.count(1))
+        yield CatalogServer(connection, spec, workspace.postgres, itertools.count(1))
+
+
+def replace_pin(snapshot: Snapshot, pin: PostgresPin) -> Snapshot:
+    return Snapshot(snapshot.connection, snapshot.database, snapshot.owner, snapshot.spec, pin)
 
 
 def catalog_rows(source: bytes, catalog: str) -> list[bytes]:
@@ -137,7 +143,12 @@ def test_native_identity_statistics_and_temporary_relations_normalize(
         snapshot.read("CREATE TEMPORARY TABLE fixture_temp (id integer, payload text);") == baseline
     )
     with pytest.raises(ToolingError, match="owner identity"):
-        Snapshot(catalogs.connection, snapshot.database, "postgres", catalogs.spec).read()
+        Snapshot(
+            catalogs.connection, snapshot.database, "postgres", catalogs.spec, catalogs.pin
+        ).read()
+    other_release = replace(catalogs.pin, version="18.7")
+    with pytest.raises(ToolingError, match="PostgreSQL"):
+        replace_pin(snapshot, other_release).read()
 
 
 def test_reallocated_object_and_toast_identities_remain_stable(catalogs: CatalogServer) -> None:

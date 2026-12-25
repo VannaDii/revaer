@@ -4,7 +4,10 @@ use chrono::{DateTime, Utc};
 use sqlx::Connection;
 
 use super::row::{BaselineRow, validate_role, verify};
-use super::{BaselineReadError, BaselineReadReason, READ_BASELINE, read_runtime_baseline};
+use super::{
+    BaselineReadError, BaselineReadReason, READ_BASELINE, read_runtime_baseline,
+    require_supported_server,
+};
 
 mod logging;
 
@@ -80,8 +83,52 @@ fn baseline_read_requires_exact_digest_length_and_bytes() {
 }
 
 #[test]
-fn baseline_read_rejects_other_postgres_versions() {
-    for postgres_version_num in [0, 160_014, 170_000, 180_005, 180_007, 190_000] {
+fn baseline_read_accepts_every_version_from_the_minimum_up() -> anyhow::Result<()> {
+    for postgres_version_num in [180_000, 180_006, 180_007, 190_000] {
+        let mut supported = row();
+        supported.postgres_version_num = postgres_version_num;
+        let verified = verify(vec![supported], &DIGEST, "fixture_runtime")
+            .map_err(|reason| anyhow::anyhow!(reason.code()))?;
+        assert_eq!(verified.postgres_version_num(), postgres_version_num);
+        assert_eq!(
+            require_supported_server(Some(postgres_version_num.unsigned_abs())),
+            Ok(())
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn unsupported_servers_are_named_with_the_version_needed() {
+    for (version_num, message) in [
+        (
+            Some(179_999),
+            "PostgreSQL 17.9999 is not supported; Revaer needs PostgreSQL 18 or newer",
+        ),
+        (
+            Some(170_012),
+            "PostgreSQL 17.12 is not supported; Revaer needs PostgreSQL 18 or newer",
+        ),
+        (
+            None,
+            "the database server did not report its version; Revaer needs PostgreSQL 18 or newer",
+        ),
+    ] {
+        let refused = require_supported_server(version_num)
+            .map_err(|error| (error.reason(), error.to_string()));
+        assert_eq!(
+            refused,
+            Err((
+                BaselineReadReason::PostgresIdentityUnsupported,
+                message.to_owned()
+            ))
+        );
+    }
+}
+
+#[test]
+fn baseline_read_rejects_versions_recorded_below_the_minimum() {
+    for postgres_version_num in [i32::MIN, 0, 160_014, 170_012, 179_999] {
         let mut invalid = row();
         invalid.postgres_version_num = postgres_version_num;
         assert_eq!(

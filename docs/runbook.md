@@ -23,7 +23,7 @@ restart boundaries; they do not replace required CI or release checks.
 ## Prerequisites
 
 -   Docker image `revaer:ci` (built via `just docker-build`) or a local `revaer-app` binary (`just build-release`).
--   PostgreSQL instance accessible to the application.
+-   PostgreSQL 18 or newer, accessible to the application. On an older server Revaer refuses to start and names the version it found and the version it needs.
 -   API key with a conservative rate limit (e.g., burst `5`, period `60s`).
 -   CLI configured with `REVAER_API_URL`, `REVAER_API_KEY`, and optional `REVAER_TELEMETRY_ENDPOINT`.
 

@@ -6,7 +6,10 @@ use super::{compliance_tests::fixture_metadata, run_app_with_compliance_loader};
 use crate::{AppError, AppResult};
 use anyhow::Result;
 use revaer_config::{AppMode, ConfigService, SettingsChangeset, SettingsFacade};
+use revaer_data::baseline::verify_runtime_pool;
 use revaer_test_support::postgres::start_postgres;
+use sqlx::postgres::PgDatabaseError;
+use sqlx::{Connection, PgConnection};
 use tokio::sync::{Mutex, MutexGuard};
 use tokio::time::{Duration, timeout};
 
@@ -93,9 +96,69 @@ async fn e2e_serving_joins_runtime_on_unix_shutdown_signals() -> Result<()> {
         );
         workspace.close()?;
     }
+    // The seal keeps the version this server really has, whichever release it is.
+    let server: i32 = service
+        .pool()
+        .acquire()
+        .await?
+        .server_version_num()
+        .ok_or_else(|| anyhow::anyhow!("server reported no version"))?
+        .try_into()?;
+    let baseline = verify_runtime_pool(service.pool()).await?;
+    assert_eq!(baseline.postgres_version_num(), server);
     drop(service);
     postgres.close()?;
     Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires rv db-version-test and a PostgreSQL server older than 18"]
+async fn older_postgres_is_refused_by_startup_and_by_the_schema() -> Result<()> {
+    let _guard = bootstrap_test_guard().await;
+    let mut postgres = start_postgres()?;
+    let connection = PgConnection::connect(postgres.connection_string()).await?;
+    let server = connection
+        .server_version_num()
+        .ok_or_else(|| anyhow::anyhow!("server reported no version"))?;
+    connection.close().await?;
+    let message = format!(
+        "PostgreSQL {}.{} is not supported; Revaer needs PostgreSQL 18 or newer",
+        server / 10_000,
+        server % 10_000
+    );
+
+    let workspace = tempfile::TempDir::new()?;
+    let output = Command::new(std::env::current_exe()?)
+        .args(["--exact", E2E_SERVING_ENTRY, "--nocapture"])
+        .env(E2E_SERVING_ENV, "1")
+        .env("DATABASE_URL", postgres.connection_string())
+        .env("REVAER_MEDIA_WORKSPACE_ROOT", workspace.path())
+        .output()?;
+    let diagnostic = String::from_utf8(output.stderr)?;
+    assert!(!output.status.success(), "{diagnostic}");
+    assert!(diagnostic.contains(&message), "{diagnostic}");
+
+    let sealed = postgres
+        .initialize_runtime(include_str!("../../../revaer-data/init.sql"))
+        .await;
+    let refused = sealed
+        .err()
+        .ok_or_else(|| anyhow::anyhow!("an older server was sealed"))?;
+    let database = refused
+        .downcast_ref::<sqlx::Error>()
+        .and_then(sqlx::Error::as_database_error)
+        .and_then(|error| error.try_downcast_ref::<PgDatabaseError>())
+        .ok_or_else(|| anyhow::anyhow!("the schema failed for another reason: {refused:#}"))?;
+    assert_eq!(database.detail(), Some("postgres_identity_unsupported"));
+    assert_eq!(database.hint(), Some(message.as_str()));
+
+    postgres
+        .apply_fixture_script(
+            include_str!("../../../../scripts/tests/database-older-server-unsealed.sql"),
+            &[],
+        )
+        .await?;
+    postgres.close()
 }
 
 #[test]

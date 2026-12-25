@@ -8,7 +8,7 @@ use sqlx::postgres::PgDatabaseError;
 pub enum BaselineReadReason {
     /// The injected runtime login is not a valid `PostgreSQL` role name.
     InvalidConfiguration,
-    /// The baseline does not identify `PostgreSQL` 18.6.
+    /// The server, or the version recorded by the baseline, is older than `PostgreSQL` 18.
     PostgresIdentityUnsupported,
     /// The baseline projection or its singleton state is malformed or absent.
     BaselineShapeInvalid,
@@ -74,11 +74,46 @@ impl BaselineReadReason {
 pub struct BaselineReadError {
     reason: BaselineReadReason,
     sqlstate: Option<String>,
+    server: Option<UnsupportedServer>,
+}
+
+/// What a refused server reported about its version during the handshake.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum UnsupportedServer {
+    Older(u32),
+    Unreported,
+}
+
+impl Display for UnsupportedServer {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Older(version_num) => write!(
+                formatter,
+                "PostgreSQL {}.{} is not supported; Revaer needs PostgreSQL 18 or newer",
+                version_num / 10_000,
+                version_num % 10_000
+            ),
+            Self::Unreported => formatter.write_str(
+                "the database server did not report its version; Revaer needs PostgreSQL 18 or newer",
+            ),
+        }
+    }
 }
 
 impl BaselineReadError {
     pub(super) fn new(reason: BaselineReadReason) -> Self {
         Self::record(reason, None)
+    }
+
+    pub(super) fn unsupported_server(version_num: Option<u32>) -> Self {
+        let server = version_num.map_or(UnsupportedServer::Unreported, UnsupportedServer::Older);
+        let reason = BaselineReadReason::PostgresIdentityUnsupported;
+        tracing::error!(reason = reason.code(), %server, "database server refused");
+        Self {
+            reason,
+            sqlstate: None,
+            server: Some(server),
+        }
     }
 
     fn record(reason: BaselineReadReason, sqlstate: Option<String>) -> Self {
@@ -91,7 +126,11 @@ impl BaselineReadError {
                 "database baseline read failed"
             );
         }
-        Self { reason, sqlstate }
+        Self {
+            reason,
+            sqlstate,
+            server: None,
+        }
     }
 
     pub(super) fn from_query(source: &sqlx::Error) -> Self {
@@ -151,7 +190,10 @@ impl BaselineReadError {
 
 impl Display for BaselineReadError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
-        formatter.write_str(self.reason.code())
+        match &self.server {
+            Some(server) => server.fmt(formatter),
+            None => formatter.write_str(self.reason.code()),
+        }
     }
 }
 

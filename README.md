@@ -4,7 +4,7 @@ Revaer is a data-driven media orchestration platform that centralizes configurat
 
 ## Guiding Principles
 
--   **Single source of truth** – `DATABASE_URL` is the only required environment variable; all runtime configuration is stored in the database and hot-reloads across services.
+-   **Single source of truth** – `DATABASE_URL` is the only required environment variable and must point to PostgreSQL 18 or newer; all runtime configuration is stored in the database and hot-reloads across services.
 -   **Composable crates** – Each domain area (configuration, API, engine, filesystem, telemetry) lives in its own crate with well-defined traits and DTOs.
 -   **Observability first** – Telemetry, health, and structured events are wired in from the outset.
 -   **Safe defaults** – Setup mode boots in a locked-down state until the operator unlocks the system through the API or CLI using a one-time token.

@@ -17,6 +17,7 @@
 //! async orchestrators.
 
 use revaer_app::{AppError, AppResult, run_app_with_database_url};
+use std::error::Error;
 use std::process::{ExitCode, Termination};
 
 /// Bootstraps the Revaer application and blocks until shutdown.
@@ -31,8 +32,22 @@ fn startup_exit_code(result: AppResult<()>) -> ExitCode {
         Err(AppError::Compliance { .. } | AppError::ComplianceDiagnostic { .. }) => {
             ExitCode::FAILURE
         }
-        other => other.report(),
+        other => {
+            // Startup can fail before logging begins, so name the cause in words.
+            if let Err(error) = &other {
+                eprintln!("Revaer could not start: {}", root_cause(error));
+            }
+            other.report()
+        }
     }
+}
+
+fn root_cause(error: &AppError) -> String {
+    let mut cause: &dyn Error = error;
+    while let Some(source) = cause.source() {
+        cause = source;
+    }
+    cause.to_string()
 }
 
 async fn run_entrypoint() -> AppResult<()> {
@@ -87,6 +102,25 @@ mod tests {
             ExitCode::FAILURE
         );
         assert_eq!(startup_exit_code(Ok(())), ExitCode::SUCCESS);
+    }
+
+    #[test]
+    fn startup_diagnostic_names_the_innermost_cause() {
+        let error = AppError::ComplianceDiagnostic {
+            compliance: revaer_api::app::compliance::ComplianceMetadataError::MissingDigest,
+            source: std::io::Error::other("innermost cause"),
+        };
+        assert_eq!(
+            error.to_string(),
+            "compliance metadata startup diagnostic failed"
+        );
+        assert_eq!(root_cause(&error), "innermost cause");
+        assert_eq!(
+            root_cause(&AppError::MissingEnv {
+                name: "DATABASE_URL"
+            }),
+            "missing environment configuration"
+        );
     }
 
     #[tokio::test]
