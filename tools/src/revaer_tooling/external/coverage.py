@@ -202,8 +202,14 @@ class CargoLlvmCov(ExternalTool):
 
 class Lcov(ExternalTool):
     def check_native(self, complete: Path, source: Path, output: Path) -> None:
-        """Let LCOV select and enforce the existing positive native line gate."""
+        """Let LCOV select and enforce the existing positive native line gate.
+
+        LCOV 2.4 rejects a function without hits on a line that has some. Clang
+        reports exactly that for a lambda which is created but never called, so
+        that consistency check is off. It does not affect the line gate.
+        """
         self.verify()
+        options = ("--rc", "branch_coverage=1", "--rc", "check_data_consistency=0")
         self._invoke(
             (
                 "--extract",
@@ -211,8 +217,7 @@ class Lcov(ExternalTool):
                 str(source),
                 "--output-file",
                 str(output),
-                "--rc",
-                "branch_coverage=1",
+                *options,
             ),
             capture=True,
         )
@@ -222,8 +227,7 @@ class Lcov(ExternalTool):
                 str(output),
                 "--fail-under-lines",
                 "0.000001",
-                "--rc",
-                "branch_coverage=1",
+                *options,
             ),
             capture=True,
         )
