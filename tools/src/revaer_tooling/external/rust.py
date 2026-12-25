@@ -416,8 +416,9 @@ class Cargo(ExternalTool):
             command.extend(("--root", str(args.root)))
         return self._invoke(tuple(command), env=environment)
 
-    def audit(self) -> Completed:
-        return self._invoke(("audit", "--deny", "warnings"))
+    def audit(self, exceptions: tuple[str, ...]) -> Completed:
+        ignored = tuple(value for advisory in exceptions for value in ("--ignore", advisory))
+        return self._invoke(("audit", "--deny", "warnings", *ignored))
 
     def deny(self) -> Completed:
         return self._invoke(("deny", "check"))

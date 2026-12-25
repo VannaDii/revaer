@@ -36,7 +36,7 @@ applyTo:
 - Trusted root catalogs retain a bounded content digest across load and retained source revalidation; equal-size writes must not depend on timestamp resolution.
 
 - Keep workspace lint posture aligned with `AGENTS.md`, `rv lint` and crate-root attributes.
-- Keep `.secignore` and the `[advisories].ignore` list in `deny.toml` empty. An exception requires exact operator consent, an expiry, and a matching guardrail change; an agent-authored ADR is not consent.
+- `[advisories].ignore` in `deny.toml` is the only advisory exception list. Each entry has exactly an `id` and a `reason` that reads `<why>; expires YYYY-MM-DD`. The date is the last valid day in UTC, at most 90 days out. Keep `.secignore` and `.cargo/audit.toml` present with no ignores; without the latter, cargo-audit reads the user's own file. An exception requires exact operator consent; an agent-authored ADR is not consent.
 - `rv lint` composes source, workflow, dependency and compiler policy through `tools/src/revaer_tooling/tasks/policy.py`; update the owning check when its contract changes.
 - Source policy preserves the stored-procedure boundary and the narrowly scoped disposable database provisioning exception. Use `rust_findings` in `tasks/policy.py` for the exact paths and checks; do not maintain a second shell implementation as an enforcement authority.
 - Preserve both compiler passes in `rv lint`: all-target validation and production-target panic restrictions. The latter must not apply production panic rules to test targets.

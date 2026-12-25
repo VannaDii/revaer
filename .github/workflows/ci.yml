@@ -92,7 +92,7 @@ jobs:
         id: release-info
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          REVAER_ENABLE_HELM_RELEASE_ASSETS: "1"
+          REVAER_ENABLE_HELM_RELEASE_ASSETS: "0"
           HELM_GPG_PRIVATE: ${{ secrets.HELM_GPG_PRIVATE }}
           HELM_GPG_PUBLIC: ${{ secrets.HELM_GPG_PUBLIC }}
           ARTIFACTHUB_REPOSITORY_ID: ${{ vars.ARTIFACTHUB_REPOSITORY_ID }}
@@ -100,8 +100,9 @@ jobs:
           ARTIFACTHUB_OWNER_EMAIL: ${{ vars.ARTIFACTHUB_OWNER_EMAIL }}
         run: uv run --locked -- rv release publish
 
+      # Charts stay unpublished until images publish again.
       - name: Upload Helm release assets
-        if: steps.release-info.outputs.released == 'true'
+        if: false
         uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
         with:
           name: revaer-helm-${{ steps.release-info.outputs.tag }}
@@ -144,7 +145,7 @@ jobs:
         env:
           RELEASE_TAG: ${{ github.ref_name }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          REVAER_ENABLE_HELM_RELEASE_ASSETS: "1"
+          REVAER_ENABLE_HELM_RELEASE_ASSETS: "0"
           HELM_GPG_PRIVATE: ${{ secrets.HELM_GPG_PRIVATE }}
           HELM_GPG_PUBLIC: ${{ secrets.HELM_GPG_PUBLIC }}
           ARTIFACTHUB_REPOSITORY_ID: ${{ vars.ARTIFACTHUB_REPOSITORY_ID }}
@@ -152,7 +153,9 @@ jobs:
           ARTIFACTHUB_OWNER_EMAIL: ${{ vars.ARTIFACTHUB_OWNER_EMAIL }}
         run: uv run --locked -- rv release publish --tag "$RELEASE_TAG"
 
+      # Charts stay unpublished until images publish again.
       - name: Upload Helm release assets
+        if: false
         uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
         with:
           name: revaer-helm-${{ steps.release-info.outputs.tag }}
@@ -163,7 +166,8 @@ jobs:
   # Signing material is not passed into these registry-only jobs.
   publish-dev-helm:
     name: Publish Dev Helm Chart
-    if: github.ref == 'refs/heads/main' && needs.release-dev.outputs.released == 'true'
+    # Charts stay unpublished until images publish again.
+    if: false
     runs-on: ubuntu-latest
     timeout-minutes: 60
     needs: release-dev
@@ -201,7 +205,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     needs: publish-release
-    if: startsWith(github.ref, 'refs/tags/') && !contains(github.ref_name, '-')
+    # Charts stay unpublished until images publish again.
+    if: false
     permissions:
       contents: read
       packages: write

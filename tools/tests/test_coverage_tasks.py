@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import tomllib
@@ -188,6 +189,28 @@ def test_native_and_rust_reports_preserve_other_producers_and_gate_each_crate(
     assert not (output / "rust-sonar.xml").exists()
     assert not (output / "html").exists()
     assert (output / "python.xml").read_text() == "other producer"
+
+
+def test_native_lambda_that_is_never_called_passes_the_upstream_gate(
+    coverage_workspace: Context,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(coverage_tasks, "NATIVE_SOURCE", "crates/native/src/fixture.cpp")
+    source = coverage_workspace.root / "crates/native/src/fixture.cpp"
+    source.write_text(
+        source.read_text().replace(
+            "    if (input > 0)",
+            "    auto record_skip = [&input]() noexcept {\n        --input;\n    };\n"
+            "    if (input < 0) record_skip();\n    if (input > 0)",
+        )
+    )
+    Coverage.run(coverage_workspace)
+    report = (coverage_workspace.root / "coverage/workspace-lcov.info").read_text()
+    created = (
+        source.read_text().splitlines().index("    auto record_skip = [&input]() noexcept {") + 1
+    )
+    assert re.search(r"^FNDA:0,.*native_value", report, re.MULTILINE)
+    assert re.search(rf"^DA:{created},[1-9]", report, re.MULTILINE)
 
 
 def test_unexecuted_native_source_fails_the_upstream_gate(

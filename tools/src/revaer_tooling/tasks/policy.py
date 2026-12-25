@@ -2,11 +2,12 @@
 
 import fnmatch
 import re
+from datetime import UTC
 
 from ..context import Context, TaskResult
 from ..errors import ToolingError
 from ..external.git import CommitFileArgs
-from ..policy.advisories import advisory_findings
+from ..policy.advisories import AdvisoryInputs, advisory_review
 from ..policy.dependency_updates import reference_only
 from ..policy.isolation import isolation_findings
 from ..policy.workflows import workflow_findings
@@ -128,13 +129,26 @@ class SourcePolicy(Task):
 
 class AdvisoryPolicy(Task):
     @staticmethod
-    def run(context: Context) -> TaskResult:
-        failures = advisory_findings(
-            context.fs.read(context.root / ".secignore"),
-            context.fs.read(context.root / "deny.toml"),
+    def exceptions(context: Context) -> tuple[str, ...]:
+        """Return the validated advisory ids, the only ones an audit may ignore."""
+
+        def content(name: str) -> str | None:
+            path = context.root / name
+            return context.fs.read(path) if context.fs.is_file(path) else None
+
+        review = advisory_review(
+            AdvisoryInputs(
+                content(".secignore"), content("deny.toml"), content(".cargo/audit.toml")
+            ),
+            context.invoked_at.astimezone(UTC).date(),
         )
-        if failures:
-            raise ToolingError("Advisory ignores are forbidden:\n" + "\n".join(failures))
+        if review.failures:
+            raise ToolingError("Advisory exception policy failed:\n" + "\n".join(review.failures))
+        return review.exceptions
+
+    @staticmethod
+    def run(context: Context) -> TaskResult:
+        AdvisoryPolicy.exceptions(context)
         return TaskResult("Advisory exception policy passed")
 
 

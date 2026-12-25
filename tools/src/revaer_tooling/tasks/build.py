@@ -147,8 +147,7 @@ class ReleaseArtifacts(Task):
 class Audit(Task):
     @staticmethod
     def run(context: Context) -> TaskResult:
-        AdvisoryPolicy.run(context)
-        context.tools.cargo.audit()
+        context.tools.cargo.audit(AdvisoryPolicy.exceptions(context))
         return ToolingAudit.run(context)
 
 

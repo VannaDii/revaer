@@ -60,9 +60,11 @@ def test_runtime_guard_handles_deleted_adapters(
 
 
 def test_canonical_policy_blocks_inconsistent_runtime_pins(context: Context) -> None:
-    source = Path(__file__).parents[2]
-    for name in (".secignore", "deny.toml"):
-        shutil.copy(source / name, context.root / name)
+    # The live exceptions expire, so this pin check uses inputs without a date.
+    (context.root / ".cargo").mkdir()
+    (context.root / ".secignore").touch()
+    for name in ("deny.toml", ".cargo/audit.toml"):
+        (context.root / name).write_text("[advisories]\nignore = []\n")
     manifest = context.root / ".github/build-inputs.env"
     manifest.write_text(manifest.read_text().replace("ffmpeg=8.0.1-r1", "ffmpeg=8.0.1-r2"))
     # Exercise the public policy composition with the real preceding checks.

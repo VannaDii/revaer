@@ -14,6 +14,8 @@ from .workflows import mapping, needs, steps
 MAIN = "github.ref == 'refs/heads/main'"
 STABLE = "startsWith(github.ref, 'refs/tags/') && !contains(github.ref_name, '-')"
 DEV_COMPLETE = "needs.release-dev.outputs.released == 'true'"
+# No workflow publishes an image today, so a published chart could not start.
+CHARTS_HELD = "false"
 
 
 def release_workflow_findings(documents: Mapping[str, Document]) -> list[str]:
@@ -55,8 +57,8 @@ def release_workflow_findings(documents: Mapping[str, Document]) -> list[str]:
         ("publish-release", STABLE, "Publish stable release"),
     ):
         _publication(policy, name, condition, stage)
-    _charts(policy, "publish-dev-helm", "release-dev", f"{MAIN} && {DEV_COMPLETE}")
-    _charts(policy, "publish-release-helm", "publish-release", STABLE)
+    _charts(policy, "publish-dev-helm", "release-dev")
+    _charts(policy, "publish-release-helm", "publish-release")
     matrix = policy.job("load-matrix")
     policy.require(
         needs(matrix) == ("build-release",)
@@ -142,8 +144,8 @@ def _publication(policy: Contract, name: str, condition: str, stage: str) -> Non
     )
     environment = mapping(publish.get("env"))
     policy.require(
-        environment.get("REVAER_ENABLE_HELM_RELEASE_ASSETS") == "1",
-        f"{name} must retain signed Helm release assets",
+        environment.get("REVAER_ENABLE_HELM_RELEASE_ASSETS") == "0",
+        f"{name} must not attach a chart while chart publication is held",
     )
     if name == "publish-release":
         policy.require(
@@ -158,19 +160,17 @@ def _publication(policy: Contract, name: str, condition: str, stage: str) -> Non
         f"{name} chart artifact must use the completed release tag",
     )
     policy.require(
-        upload.get("if") == "steps.release-info.outputs.released == 'true'"
-        if name == "release-dev"
-        else "if" not in upload,
-        f"{name} chart handoff must follow the corresponding release completion",
+        upload.get("if") == CHARTS_HELD,
+        f"{name} must not hand over a chart while chart publication is held",
     )
     policy.order(job, ("Download release artifacts", stage, "Upload Helm release assets"))
 
 
-def _charts(policy: Contract, name: str, producer: str, condition: str) -> None:
+def _charts(policy: Contract, name: str, producer: str) -> None:
     job = policy.job(name)
     policy.require(
-        needs(job) == (producer,) and job.get("if") == condition,
-        f"{name} must wait for its completed release",
+        needs(job) == (producer,) and job.get("if") == CHARTS_HELD,
+        f"{name} must stay behind its release and held until images publish",
     )
     download = policy.step(job, "Download Helm release assets")
     policy.require(
