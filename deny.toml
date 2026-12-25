@@ -55,7 +55,7 @@ reason = "ADR 321: hashlink/referencing/sqlx use hashbrown 0.16 while indexmap r
 
 [[bans.skip]]
 crate = "block-buffer@0.10.4"
-reason = "ADR 321: argon2/headers/sqlx-core use digest 0.10 while sqlx-postgres 0.9 uses digest 0.11."
+reason = "ADR 321: argon2/headers use digest 0.10 while sqlx-postgres 0.9 uses digest 0.11."
 
 [[bans.skip]]
 crate = "cpufeatures@0.2.17"
@@ -67,11 +67,11 @@ reason = "ADR 321: digest 0.10 consumers remain on crypto-common 0.1 while sqlx-
 
 [[bans.skip]]
 crate = "digest@0.10.7"
-reason = "ADR 321: argon2/headers/sqlx-core use digest 0.10 while sqlx-postgres 0.9 uses digest 0.11."
+reason = "ADR 321: argon2/headers use digest 0.10 while sqlx-postgres 0.9 uses digest 0.11."
 
 [[bans.skip]]
 crate = "sha2@0.10.9"
-reason = "ADR 321: asset_sync/fsops/sqlx-core use sha2 0.10 while sqlx-postgres 0.9 uses sha2 0.11."
+reason = "ADR 321: asset_sync/fsops use sha2 0.10 while sqlx-postgres 0.9 uses sha2 0.11."
 
 [[bans.skip]]
 crate = "rand@0.9.5"
