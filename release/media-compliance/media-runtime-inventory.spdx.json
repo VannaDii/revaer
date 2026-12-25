@@ -50,16 +50,21 @@
       "name": "exiftool",
       "SPDXID": "SPDXRef-Package-exiftool",
       "downloadLocation": "https://pkgs.alpinelinux.org/packages?name=exiftool&branch=v3.23",
-      "versionInfo": "13.55-r0",
+      "versionInfo": "13.68-r0",
       "licenseConcluded": "Artistic-1.0-Perl OR GPL-1.0-or-later",
       "licenseDeclared": "Artistic-1.0-Perl OR GPL-1.0-or-later",
       "checksums": [
         {
           "algorithm": "SHA256",
-          "checksumValue": "30fa00aedb9a68529bf15c68be6ad0c0abc66f50909568c5067a6d45e9933727"
+          "checksumValue": "cb88250d32bcd615b83a81056cbf1a2dfdba068ae563f3fc880bac7f404923df"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "a0268fcb658c5080c0ceef9dcf909299587b7169226a32b1e05a41c0d0330a1d"
         }
       ],
-      "copyrightText": "See Alpine package source metadata."
+      "copyrightText": "See Alpine package source metadata.",
+      "comment": "SHA-256 checksums correspond, in order, to these official Alpine APK archives: https://dl-cdn.alpinelinux.org/alpine/v3.23/community/x86_64/exiftool-13.68-r0.apk; https://dl-cdn.alpinelinux.org/alpine/v3.23/community/aarch64/exiftool-13.68-r0.apk"
     },
     {
       "name": "ffmpeg",
@@ -125,16 +130,21 @@
       "name": "gnutls",
       "SPDXID": "SPDXRef-Package-gnutls",
       "downloadLocation": "https://pkgs.alpinelinux.org/packages?name=gnutls&branch=v3.23",
-      "versionInfo": "3.8.13-r0",
+      "versionInfo": "3.8.14-r0",
       "licenseConcluded": "LGPL-2.1-or-later",
       "licenseDeclared": "LGPL-2.1-or-later",
       "checksums": [
         {
           "algorithm": "SHA256",
-          "checksumValue": "fe6373105d41819118717a1512a791685f3b429193b043430b8875c935b54fb6"
+          "checksumValue": "909460fc85358ec5f7666fda66bd0873d0541272351c84137f1fe620302cb3d1"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "39c2830da15a40da0b86802802eb02c697ccc7737fcf8bbb1e5df1114e95e375"
         }
       ],
-      "copyrightText": "See Alpine package source metadata."
+      "copyrightText": "See Alpine package source metadata.",
+      "comment": "SHA-256 checksums correspond, in order, to these official Alpine APK archives: https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/gnutls-3.8.14-r0.apk; https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/gnutls-3.8.14-r0.apk"
     },
     {
       "name": "libass",
@@ -260,21 +270,21 @@
       "name": "openssl",
       "SPDXID": "SPDXRef-Package-openssl",
       "downloadLocation": "https://pkgs.alpinelinux.org/packages?name=openssl&branch=v3.23",
-      "versionInfo": "3.5.9-r0",
+      "versionInfo": "3.5.10-r0",
       "licenseConcluded": "Apache-2.0",
       "licenseDeclared": "Apache-2.0",
       "checksums": [
         {
           "algorithm": "SHA256",
-          "checksumValue": "80332be2dcd7a9a0408a1eeca8efd4b66adf8f79d1e99d7022d3be4a34433c4a"
+          "checksumValue": "142dc731831d79b1098a8ca27042a341c0c116d6371fe553a3bdeb5f9b6553d9"
         },
         {
           "algorithm": "SHA256",
-          "checksumValue": "b7e30bda67ab5eeadf45ebb1e745f3ca685a84b89477ae8b487bc7c5275fd27e"
+          "checksumValue": "fe819e2198ff86fbfa25440d57ea8055eac21023410f3bab58853d1cbc9908a4"
         }
       ],
       "copyrightText": "See Alpine package source metadata.",
-      "comment": "SHA-256 checksums correspond, in order, to these official Alpine APK archives: https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/openssl-3.5.9-r0.apk; https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/openssl-3.5.9-r0.apk"
+      "comment": "SHA-256 checksums correspond, in order, to these official Alpine APK archives: https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/openssl-3.5.10-r0.apk; https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/openssl-3.5.10-r0.apk"
     },
     {
       "name": "opus",
