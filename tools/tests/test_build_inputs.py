@@ -61,13 +61,17 @@ def test_runtime_guard_handles_deleted_adapters(
 
 def test_canonical_policy_blocks_inconsistent_runtime_pins(context: Context) -> None:
     source = Path(__file__).parents[2]
-    for name in (".secignore", "deny.toml"):
+    for name in (".secignore", "deny.toml", "compose.yaml"):
         shutil.copy(source / name, context.root / name)
     manifest = context.root / ".github/build-inputs.env"
     manifest.write_text(manifest.read_text().replace("ffmpeg=8.0.1-r1", "ffmpeg=8.0.1-r2"))
     # Exercise the public policy composition with the real preceding checks.
     # A separate compliance command must not be the only way to catch drift.
     with pytest.raises(ToolingError, match="Runtime inventory must match the exact ffmpeg"):
+        Policy.run(context)
+    compose = context.root / "compose.yaml"
+    compose.write_text(compose.read_text().replace("library/postgres@", "library/other@"))
+    with pytest.raises(ToolingError, match="POSTGRES_REBASELINE_IMAGE"):
         Policy.run(context)
 
 

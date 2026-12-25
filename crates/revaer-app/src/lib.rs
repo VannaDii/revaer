@@ -58,4 +58,4 @@ mod startup;
 
 pub use bootstrap::{run_app, run_app_with_database_url};
 pub use error::{AppError, AppResult};
-pub use startup::startup_exit_code;
+pub use startup::{StartupError, startup_exit_code};

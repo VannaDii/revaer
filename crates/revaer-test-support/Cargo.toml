@@ -11,6 +11,8 @@ authors.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+# Fixtures are prepared by the production first start.
+revaer-data = { path = "../revaer-data" }
 sqlx.workspace = true
 # Await rollback after a failed commit using the already-resolved driver API.
 sqlx-core = { version = "=0.9.0", default-features = false }

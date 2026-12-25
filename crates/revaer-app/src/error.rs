@@ -49,6 +49,13 @@ pub enum AppError {
         /// Diagnostic sink failure.
         source: io::Error,
     },
+    /// A startup setting or the first start needs the operator.
+    #[error("startup failed")]
+    Startup {
+        /// Failure in words for the operator.
+        #[from]
+        source: crate::StartupError,
+    },
     /// Environment configuration was missing.
     #[error("missing environment configuration")]
     MissingEnv {

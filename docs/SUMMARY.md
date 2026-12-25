@@ -13,6 +13,7 @@
 
 ## Platform Surface
 
+-   [First Start](platform/first-start.md)
 -   [Configuration Surface](platform/configuration.md)
 -   [HTTP API](platform/api.md)
 -   [CLI Reference](platform/cli.md)

@@ -1,16 +1,16 @@
-use std::net::{IpAddr, TcpListener};
+use std::net::{IpAddr, SocketAddr, TcpListener};
 use std::process::Command;
 use std::sync::LazyLock;
 
 use super::{
-    BootstrapDependencies, compliance_tests::fixture_metadata, run_app_with_compliance_loader,
+    BootstrapDependencies, compliance_tests::fixture_metadata, database_login::DatabaseSettings,
+    run_app_with_compliance_loader,
 };
 use crate::{AppError, AppResult, startup_exit_code};
 use anyhow::Result;
 use revaer_config::{AppMode, ConfigService, SettingsChangeset, SettingsFacade};
 use revaer_data::baseline::verify_runtime_pool;
-use revaer_test_support::postgres::start_postgres;
-use sqlx::postgres::PgDatabaseError;
+use revaer_test_support::postgres::{AdminKind, FirstStartServer, ServerState, start_postgres};
 use sqlx::{Connection, PgConnection};
 use tokio::sync::{Mutex, MutexGuard};
 use tokio::time::{Duration, timeout};
@@ -21,6 +21,25 @@ const E2E_SERVING_ENTRY: &str = "bootstrap::runtime_tests::e2e_serving_entry";
 const E2E_SERVING_ENV: &str = "REVAER_E2E_SERVING_ENTRY";
 
 #[cfg(unix)]
+async fn save_listener(service: &ConfigService, mode: AppMode, address: SocketAddr) -> Result<()> {
+    let mut profile = service.get_app_profile().await?;
+    profile.mode = mode;
+    profile.bind_addr = address.ip();
+    profile.http_port = i32::from(address.port());
+    service
+        .apply_changeset(
+            "tester",
+            "signal-shutdown-listener",
+            SettingsChangeset {
+                app_profile: Some(profile),
+                ..SettingsChangeset::default()
+            },
+        )
+        .await?;
+    Ok(())
+}
+
+#[cfg(unix)]
 #[tokio::test]
 async fn e2e_serving_joins_runtime_on_unix_shutdown_signals() -> Result<()> {
     let _guard = bootstrap_test_guard().await;
@@ -29,28 +48,38 @@ async fn e2e_serving_joins_runtime_on_unix_shutdown_signals() -> Result<()> {
         .initialize_runtime(include_str!("../../../revaer-data/init.sql"))
         .await?;
     let service = ConfigService::new(postgres.connection_string()).await?;
-    for signal in [rustix::process::Signal::TERM, rustix::process::Signal::INT] {
+    // 192.0.2.1 belongs to no machine, so listening on it fails. The configured
+    // address counts only once setup is finished.
+    for (signal, mode, saved, configured) in [
+        (
+            rustix::process::Signal::TERM,
+            AppMode::Setup,
+            [127, 0, 0, 1],
+            "192.0.2.1",
+        ),
+        (
+            rustix::process::Signal::INT,
+            AppMode::Active,
+            [192, 0, 2, 1],
+            "127.0.0.1",
+        ),
+    ] {
         let workspace = tempfile::TempDir::new()?;
         let reserved = TcpListener::bind(("127.0.0.1", 0))?;
         let address = reserved.local_addr()?;
-        let mut profile = service.get_app_profile().await?;
-        profile.http_port = i32::from(address.port());
-        service
-            .apply_changeset(
-                "tester",
-                "signal-shutdown-listener",
-                SettingsChangeset {
-                    app_profile: Some(profile),
-                    ..SettingsChangeset::default()
-                },
-            )
-            .await?;
+        save_listener(
+            &service,
+            mode,
+            SocketAddr::new(IpAddr::from(saved), address.port()),
+        )
+        .await?;
         drop(reserved);
         let child = tokio::process::Command::new(std::env::current_exe()?)
             .args(["--exact", E2E_SERVING_ENTRY, "--nocapture"])
             .env(E2E_SERVING_ENV, "1")
             .env("DATABASE_URL", postgres.connection_string())
             .env("REVAER_MEDIA_WORKSPACE_ROOT", workspace.path())
+            .env("REVAER_BIND_ADDR", configured)
             .env("RUST_LOG", "info")
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped())
@@ -157,19 +186,35 @@ async fn older_postgres_is_refused_by_startup_and_by_the_schema() -> Result<()> 
         format!("Revaer could not start: {message}\n")
     );
 
+    let server = FirstStartServer::start(AdminKind::Limited).await?;
+    let password_file = workspace.path().join("admin-password");
+    std::fs::write(&password_file, server.admin_password())?;
+    let settings = DatabaseSettings {
+        database_url: None,
+        admin_url: Some(server.admin_url().to_owned()),
+        admin_password_file: Some(password_file),
+        saved_login: workspace.path().join("database.json"),
+        database: server.database().to_owned(),
+    };
+    let refused = settings.resolve().await.err();
+    assert_eq!(
+        refused.map(|error| error.to_string()),
+        Some(message.clone())
+    );
+    assert_eq!(server.state().await?, ServerState::default());
+    assert!(!workspace.path().join("database.json").exists());
+    server.close().await?;
+
     let sealed = postgres
         .initialize_runtime(include_str!("../../../revaer-data/init.sql"))
         .await;
     let refused = sealed
         .err()
         .ok_or_else(|| anyhow::anyhow!("an older server was sealed"))?;
-    let database = refused
-        .downcast_ref::<sqlx::Error>()
-        .and_then(sqlx::Error::as_database_error)
-        .and_then(|error| error.try_downcast_ref::<PgDatabaseError>())
-        .ok_or_else(|| anyhow::anyhow!("the schema failed for another reason: {refused:#}"))?;
-    assert_eq!(database.detail(), Some("postgres_identity_unsupported"));
-    assert_eq!(database.hint(), Some(message.as_str()));
+    assert_eq!(
+        refused.to_string(),
+        format!("loading the schema failed (SQLSTATE P0001): {message}")
+    );
 
     postgres
         .apply_fixture_script(
@@ -544,8 +589,8 @@ async fn run_app_requires_database_url_env() -> Result<()> {
             .expect_err("missing DATABASE_URL should fail bootstrap");
         assert!(matches!(
             err,
-            AppError::MissingEnv {
-                name: "DATABASE_URL"
+            AppError::Startup {
+                source: crate::StartupError::NoDatabase { interrupted: false }
             }
         ));
         return Ok(());

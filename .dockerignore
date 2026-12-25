@@ -1,4 +1,5 @@
 /target
+/secrets
 /.git
 /.github/*
 /.vscode

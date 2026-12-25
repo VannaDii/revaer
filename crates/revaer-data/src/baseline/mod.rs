@@ -53,7 +53,7 @@ pub async fn read_runtime_baseline(
     row::verify(rows, expected_digest, runtime_login).map_err(BaselineReadError::new)
 }
 
-fn require_supported_server(version_num: Option<u32>) -> Result<(), BaselineReadError> {
+pub(crate) fn require_supported_server(version_num: Option<u32>) -> Result<(), BaselineReadError> {
     match version_num {
         Some(found) if found >= row::MINIMUM_POSTGRES_VERSION_NUM.unsigned_abs() => Ok(()),
         found => Err(BaselineReadError::unsupported_server(found)),

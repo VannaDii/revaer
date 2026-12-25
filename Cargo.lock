@@ -3201,6 +3201,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "revaer-config",
+ "revaer-data",
  "sqlx",
  "sqlx-core",
  "tokio",

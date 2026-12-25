@@ -7,8 +7,9 @@ use std::{
 };
 
 use anyhow::{Context, Result};
-use sqlx::Connection;
+use revaer_data::provision::{Provisioner, new_password};
 use sqlx::postgres::{PgConnectOptions, PgConnection, PgTransactionManager};
+use sqlx::{AssertSqlSafe, ConnectOptions, Connection};
 use sqlx_core::transaction::TransactionManager;
 use url::{Position, Url, form_urlencoded};
 
@@ -165,8 +166,7 @@ impl TestDatabase {
     /// Initialize and seal this owned database, then expose only its runtime login.
     ///
     /// Raw fixtures remain empty until this method is explicitly called. The
-    /// server hashes the exact UTF-8 initializer submitted by the caller, using
-    /// the same SHA-256 bytes as the packaged runtime baseline verifier.
+    /// logins, schema and seal come from the same code as a real first start.
     ///
     /// # Errors
     /// Returns initialization, sealing or connection errors. The handle retains
@@ -188,87 +188,35 @@ impl TestDatabase {
             database == self.database,
             "fixture connection reached another database"
         );
-        let password: String = sqlx::query_scalar("SELECT gen_random_uuid()::text")
-            .fetch_one(&mut admin)
-            .await?;
         // Retain role cleanup ownership even if commit reports an uncertain outcome.
         self.runtime_roles = true;
-        let completed = async {
-            let mut transaction = admin.begin().await?;
-            let prepared = async {
-                sqlx::query("SELECT set_config('revaer_test.fixture_password', $1, true)")
-                    .bind(&password)
-                    .execute(&mut *transaction)
-                    .await?;
-                sqlx::raw_sql(include_str!(
-                    "../../../scripts/tests/database-runtime-fixture-roles.sql"
-                ))
-                .execute(&mut *transaction)
-                .await?;
-                Ok::<(), sqlx::Error>(())
-            }
-            .await;
-            finish_fixture_transaction(transaction, prepared).await
-        }
-        .await;
-        if let Err(original) = completed {
-            if let Err(cleanup) = admin.close().await {
-                return Err(anyhow::anyhow!(
-                    "{original}; fixture connection close failed: {cleanup}"
-                ));
-            }
-            return Err(original);
-        }
-        let owner_name = format!("{}_owner", self.database);
-        let runtime_name = format!("{}_runtime", self.database);
-        let mut owner_url = Url::parse(&self.connection_string)?;
-        owner_url
-            .set_username(&owner_name)
-            .map_err(|()| anyhow::anyhow!("invalid owner URL"))?;
-        owner_url
-            .set_password(Some(&password))
-            .map_err(|()| anyhow::anyhow!("invalid owner password field"))?;
-        let mut owner = PgConnection::connect(owner_url.as_str()).await?;
-        let completed = async {
-        let mut transaction = owner.begin().await?;
-        let initialized = async {
-        sqlx::raw_sql(sqlx::AssertSqlSafe(init))
-            .execute(&mut *transaction)
+        let password = new_password();
+        let mut server =
+            Provisioner::connect(&self.connection_string, None, &self.database).await?;
+        server.create_roles(&password).await?;
+        // The fixture's database already exists, so it is handed over instead of created.
+        let hand_over = format!(
+            "ALTER DATABASE \"{0}\" OWNER TO \"{0}_owner\"",
+            self.database
+        );
+        sqlx::raw_sql(AssertSqlSafe(hand_over))
+            .execute(&mut admin)
             .await?;
-        sqlx::query("SELECT * FROM revaer_system.seal_database_baseline_v1(1::smallint, sha256(convert_to($1, 'UTF8')), $2)")
-            .bind(init).bind(&runtime_name).execute(&mut *transaction).await?;
-            Ok::<(), sqlx::Error>(())
-        }.await;
-        finish_fixture_transaction(transaction, initialized).await
-        }.await;
-        if let Err(original) = completed {
-            if let Err(cleanup) = owner.close().await {
-                return Err(anyhow::anyhow!(
-                    "{original}; fixture connection close failed: {cleanup}"
-                ));
-            }
-            return Err(original);
-        }
-        owner.close().await?;
-        sqlx::raw_sql(include_str!(
-            "../../../scripts/tests/database-runtime-fixture-owner-disable.sql"
-        ))
-        .execute(&mut admin)
-        .await?;
         admin.close().await?;
-        owner_url
-            .set_username(&runtime_name)
-            .map_err(|()| anyhow::anyhow!("invalid runtime URL"))?;
-        let mut runtime = PgConnection::connect(owner_url.as_str()).await?;
+        server.load_schema(init).await?;
+        server.disable_owner().await?;
+        let runtime_url = server.runtime_url(&password);
+        server.close().await?;
+        let mut runtime = PgConnection::connect(&runtime_url).await?;
         let identity: (String, String) = sqlx::query_as("SELECT current_database(), current_user")
             .fetch_one(&mut runtime)
             .await?;
         runtime.close().await?;
         anyhow::ensure!(
-            identity == (self.database.clone(), runtime_name),
+            identity == (self.database.clone(), format!("{}_runtime", self.database)),
             "fixture runtime connection has the wrong database or role"
         );
-        self.connection_string = owner_url.to_string();
+        self.connection_string = runtime_url;
         Ok(())
     }
 
@@ -440,7 +388,243 @@ fn local_docker_host_fallback(base_url: &Url) -> Option<Url> { match base_url.ho
 fn admin_urls(base_url: &Url) -> Vec<String> { let mut admin_url = base_url.clone(); admin_url.set_path("/postgres"); if admin_url.path() == base_url.path() { vec![admin_url.to_string()] } else { vec![admin_url.to_string(), base_url.to_string()] } }
 
 #[rustfmt::skip]
-fn run_admin_operation(connection_string: &str, sql: &str, error_context: &'static str) -> Result<()> { let connection_string = connection_string.to_owned(); let sql = sql.to_owned(); thread::spawn(move || { let runtime = tokio::runtime::Builder::new_current_thread().enable_io().enable_time().build().context("failed to build postgres admin runtime")?; runtime.block_on(async move { let mut connection = PgConnection::connect(&connection_string).await?; sqlx::query(sqlx::AssertSqlSafe(sql)).execute(&mut connection).await.map(|_| ()).context(error_context) }) }).join().map_err(|_| anyhow::Error::msg("postgres admin worker panicked"))? }
+fn run_admin_operation(connection_string: &str, sql: &str, error_context: &'static str) -> Result<()> { let connection_string = connection_string.to_owned(); let sql = sql.to_owned(); thread::spawn(move || { let runtime = tokio::runtime::Builder::new_current_thread().enable_io().enable_time().build().context("failed to build postgres admin runtime")?; runtime.block_on(async move { let mut connection = PgConnection::connect(&connection_string).await?; sqlx::query(AssertSqlSafe(sql)).execute(&mut connection).await.map(|_| ()).context(error_context) }) }).join().map_err(|_| anyhow::Error::msg("postgres admin worker panicked"))? }
+
+/// Which kind of admin login the first start is given.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum AdminKind {
+    /// The test server's own superuser.
+    Superuser,
+    /// A login that may only create databases and logins, as on hosted servers.
+    Limited,
+}
+
+/// What the server holds under this fixture's names.
+#[derive(Debug, Default, Eq, PartialEq)]
+pub struct ServerState {
+    /// Name, login right, stored password, and any elevated right of each login.
+    pub logins: Vec<(String, bool, bool, bool)>,
+    /// Logins that can become, or act as, one of these logins.
+    pub members: Vec<String>,
+    /// Owner of the database, when it exists.
+    pub database_owner: Option<String>,
+    /// Digests of the sealed baselines in that database.
+    pub sealed: Vec<Vec<u8>>,
+}
+
+/// Names reserved for one first start, removed when it is closed or dropped.
+pub struct FirstStartServer {
+    superuser: PgConnectOptions,
+    admin_url: String,
+    admin_password: String,
+    database: String,
+    closed: bool,
+}
+
+impl FirstStartServer {
+    /// Reserve names on the configured test server and prepare the admin login.
+    ///
+    /// # Errors
+    /// Fails without a test server or when the admin login can't be created.
+    pub async fn start(kind: AdminKind) -> Result<Self> {
+        static NEXT_FIRST_START: AtomicU64 = AtomicU64::new(1);
+        let base = std::env::var("REVAER_TEST_DATABASE_URL")
+            .or_else(|_| std::env::var("DATABASE_URL"))
+            .context("test database url is required")?;
+        let superuser: PgConnectOptions = base.parse()?;
+        let database = format!(
+            "revaer_first_{}_{}",
+            std::process::id(),
+            NEXT_FIRST_START.fetch_add(1, Ordering::Relaxed)
+        );
+        let mut admin_url = Url::parse(&base)?;
+        let admin_password = match kind {
+            AdminKind::Superuser => admin_url
+                .password()
+                .map_or_else(|| "unused-admin-password".to_owned(), str::to_owned),
+            AdminKind::Limited => {
+                let name = format!("{database}_admin");
+                let password = "limited-admin-password";
+                execute_as(
+                    &superuser,
+                    format!(
+                        "CREATE ROLE \"{name}\" LOGIN CREATEDB CREATEROLE PASSWORD '{password}'"
+                    ),
+                )
+                .await?;
+                admin_url
+                    .set_username(&name)
+                    .map_err(|()| anyhow::anyhow!("test database URL takes no login"))?;
+                password.to_owned()
+            }
+        };
+        admin_url
+            .set_password(None)
+            .map_err(|()| anyhow::anyhow!("test database URL takes no password"))?;
+        Ok(Self {
+            superuser,
+            admin_url: admin_url.to_string(),
+            admin_password,
+            database,
+            closed: false,
+        })
+    }
+
+    /// Address of the admin login, without its password.
+    #[must_use]
+    pub fn admin_url(&self) -> &str {
+        &self.admin_url
+    }
+
+    /// Password of the admin login.
+    #[must_use]
+    pub fn admin_password(&self) -> &str {
+        &self.admin_password
+    }
+
+    /// Name of the database that the first start creates.
+    #[must_use]
+    pub fn database(&self) -> &str {
+        &self.database
+    }
+
+    /// Create the database as somebody else would have.
+    ///
+    /// # Errors
+    /// Reports the server's failure.
+    pub async fn occupy_database(&self) -> Result<()> {
+        execute_as(
+            &self.superuser,
+            format!("CREATE DATABASE \"{}\"", self.database),
+        )
+        .await
+    }
+
+    /// Create the restricted login as somebody else would have.
+    ///
+    /// # Errors
+    /// Reports the server's failure.
+    pub async fn occupy_login(&self) -> Result<()> {
+        execute_as(
+            &self.superuser,
+            format!("CREATE ROLE \"{}_runtime\"", self.database),
+        )
+        .await
+    }
+
+    /// Read everything the server holds under these names.
+    ///
+    /// # Errors
+    /// Reports connection and query failures.
+    pub async fn state(&self) -> Result<ServerState> {
+        let names = vec![
+            format!("{}_owner", self.database),
+            format!("{}_runtime", self.database),
+        ];
+        let mut connection = PgConnection::connect_with(&self.superuser).await?;
+        let logins = sqlx::query_as(
+            "SELECT rolname::text, rolcanlogin, rolpassword IS NOT NULL,
+                    rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls
+             FROM pg_authid WHERE rolname = ANY($1) ORDER BY rolname",
+        )
+        .bind(&names)
+        .fetch_all(&mut connection)
+        .await?;
+        // A limited admin always keeps the right to manage the logins it made.
+        // Only being able to become them, or having their rights, counts here.
+        let members = sqlx::query_scalar(
+            "SELECT member::regrole::text FROM pg_auth_members
+             WHERE roleid IN (SELECT oid FROM pg_authid WHERE rolname = ANY($1))
+               AND (set_option OR inherit_option)",
+        )
+        .bind(&names)
+        .fetch_all(&mut connection)
+        .await;
+        let database_owner = sqlx::query_scalar(
+            "SELECT pg_get_userbyid(datdba)::text FROM pg_database WHERE datname = $1",
+        )
+        .bind(&self.database)
+        .fetch_optional(&mut connection)
+        .await?;
+        connection.close().await?;
+        let mut sealed = Vec::new();
+        if database_owner.is_some() {
+            let options = self.superuser.clone().database(&self.database);
+            let mut connection = PgConnection::connect_with(&options).await?;
+            let loaded: bool = sqlx::query_scalar(
+                "SELECT to_regclass('revaer_system.database_baseline') IS NOT NULL",
+            )
+            .fetch_one(&mut connection)
+            .await?;
+            if loaded {
+                sealed =
+                    sqlx::query_scalar("SELECT init_sha256 FROM revaer_system.database_baseline")
+                        .fetch_all(&mut connection)
+                        .await?;
+            }
+            connection.close().await?;
+        }
+        Ok(ServerState {
+            logins,
+            members: members?,
+            database_owner,
+            sealed,
+        })
+    }
+
+    /// Remove everything under these names.
+    ///
+    /// # Errors
+    /// Reports the server's failure.
+    pub async fn close(mut self) -> Result<()> {
+        self.closed = true;
+        remove_first_start(&self.superuser, &self.database).await
+    }
+}
+
+impl Drop for FirstStartServer {
+    fn drop(&mut self) {
+        if self.closed {
+            return;
+        }
+        let options = self.superuser.clone();
+        let database = self.database.clone();
+        let removed = std::thread::spawn(move || {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?
+                .block_on(remove_first_start(&options, &database))
+        })
+        .join();
+        if !matches!(removed, Ok(Ok(()))) {
+            eprintln!("first-start fixture cleanup failed");
+        }
+    }
+}
+
+async fn remove_first_start(superuser: &PgConnectOptions, database: &str) -> Result<()> {
+    execute_as(
+        superuser,
+        format!("DROP DATABASE IF EXISTS \"{database}\" WITH (FORCE)"),
+    )
+    .await?;
+    execute_as(
+        superuser,
+        format!(
+            "DROP ROLE IF EXISTS \"{database}_runtime\", \"{database}_owner\", \"{database}_admin\""
+        ),
+    )
+    .await
+}
+
+async fn execute_as(options: &PgConnectOptions, statement: String) -> Result<()> {
+    let mut connection = options.connect().await?;
+    sqlx::raw_sql(AssertSqlSafe(statement))
+        .execute(&mut connection)
+        .await?;
+    connection.close().await?;
+    Ok(())
+}
 
 #[cfg(test)]
 mod tests {

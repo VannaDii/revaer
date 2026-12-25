@@ -29,6 +29,8 @@ applyTo:
 
 - The runtime database is PostgreSQL 18 or newer. Sealing and read-only baseline verification refuse an older server and name the version found and the version needed; the baseline records the version the database was set up on. PostgreSQL 18.6, pinned by digest in `.github/build-inputs.env`, is the tested default, and the pristine catalog snapshot belongs to that exact release. Retain restricted-owner/runtime checks.
 
+- `provision` is the one place that creates logins, the database and the schema: on a first start, and for Rust test fixtures through `initialize_runtime`. It is operational SQL, not runtime access. Values reach the server as bound settings, never as statement text; errors keep the step and SQLSTATE, not the driver's error, because the server can repeat a statement with its password. It never drops anything.
+
 - Configuration bootstrap verifies the packaged baseline without applying migrations. Runtime stores construct from the verified caller-owned pool; their construction performs no database operations.
 
 - Packaged baseline verification is read-only and checks the exact initializer digest and restricted runtime identity. It does not adopt or repair databases. Root catalog and immutable profile adapters retain stored-procedure access.

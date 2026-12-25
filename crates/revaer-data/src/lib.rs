@@ -20,6 +20,7 @@ pub mod config;
 pub mod error;
 pub mod indexers;
 pub mod media;
+pub mod provision;
 pub mod runtime;
 pub mod transaction;
 
