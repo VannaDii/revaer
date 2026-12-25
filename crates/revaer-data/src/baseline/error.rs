@@ -181,6 +181,12 @@ impl BaselineReadError {
         self.reason
     }
 
+    /// Report whether startup refused the server for its version.
+    #[must_use]
+    pub const fn is_unsupported_server(&self) -> bool {
+        self.server.is_some()
+    }
+
     /// Return a validated five-character SQLSTATE when the server supplied one.
     #[must_use]
     pub fn sqlstate(&self) -> Option<&str> {

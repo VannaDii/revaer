@@ -16,38 +16,13 @@
 //! Binary entrypoint that wires the Revaer services together and launches the
 //! async orchestrators.
 
-use revaer_app::{AppError, AppResult, run_app_with_database_url};
-use std::error::Error;
-use std::process::{ExitCode, Termination};
+use revaer_app::{AppError, AppResult, run_app_with_database_url, startup_exit_code};
+use std::process::ExitCode;
 
 /// Bootstraps the Revaer application and blocks until shutdown.
 #[tokio::main]
 async fn main() -> ExitCode {
-    startup_exit_code(run_entrypoint().await)
-}
-
-fn startup_exit_code(result: AppResult<()>) -> ExitCode {
-    match result {
-        // The synchronous preflight already attempted its one bounded diagnostic.
-        Err(AppError::Compliance { .. } | AppError::ComplianceDiagnostic { .. }) => {
-            ExitCode::FAILURE
-        }
-        other => {
-            // Startup can fail before logging begins, so name the cause in words.
-            if let Err(error) = &other {
-                eprintln!("Revaer could not start: {}", root_cause(error));
-            }
-            other.report()
-        }
-    }
-}
-
-fn root_cause(error: &AppError) -> String {
-    let mut cause: &dyn Error = error;
-    while let Some(source) = cause.source() {
-        cause = source;
-    }
-    cause.to_string()
+    startup_exit_code(run_entrypoint().await, &mut std::io::stderr())
 }
 
 async fn run_entrypoint() -> AppResult<()> {
@@ -68,6 +43,7 @@ mod tests {
     #[test]
     fn compliance_errors_exit_unsuccessfully_without_error_reporting() {
         use revaer_api::app::compliance::ComplianceMetadataError;
+        let mut diagnostic = Vec::new();
         for source in [
             ComplianceMetadataError::Read {
                 source: std::io::ErrorKind::NotFound.into(),
@@ -80,7 +56,7 @@ mod tests {
             ComplianceMetadataError::InvalidDigest,
         ] {
             assert_eq!(
-                startup_exit_code(Err(AppError::Compliance { source })),
+                startup_exit_code(Err(AppError::Compliance { source }), &mut diagnostic),
                 ExitCode::FAILURE
             );
         }
@@ -88,39 +64,43 @@ mod tests {
         assert!(json_error.is_err());
         if let Err(source) = json_error {
             assert_eq!(
-                startup_exit_code(Err(AppError::Compliance {
-                    source: ComplianceMetadataError::MalformedJson { source },
-                })),
+                startup_exit_code(
+                    Err(AppError::Compliance {
+                        source: ComplianceMetadataError::MalformedJson { source },
+                    }),
+                    &mut diagnostic
+                ),
                 ExitCode::FAILURE
             );
         }
         assert_eq!(
-            startup_exit_code(Err(AppError::ComplianceDiagnostic {
-                compliance: ComplianceMetadataError::MissingDigest,
-                source: std::io::ErrorKind::BrokenPipe.into(),
-            })),
+            startup_exit_code(
+                Err(AppError::ComplianceDiagnostic {
+                    compliance: ComplianceMetadataError::MissingDigest,
+                    source: std::io::ErrorKind::BrokenPipe.into(),
+                }),
+                &mut diagnostic
+            ),
             ExitCode::FAILURE
         );
-        assert_eq!(startup_exit_code(Ok(())), ExitCode::SUCCESS);
+        assert!(diagnostic.is_empty());
     }
 
     #[test]
-    fn startup_diagnostic_names_the_innermost_cause() {
-        let error = AppError::ComplianceDiagnostic {
-            compliance: revaer_api::app::compliance::ComplianceMetadataError::MissingDigest,
-            source: std::io::Error::other("innermost cause"),
+    fn failures_other_than_a_refused_server_print_no_extra_line() {
+        let mut diagnostic = Vec::new();
+        let missing = AppError::MissingEnv {
+            name: "DATABASE_URL",
         };
         assert_eq!(
-            error.to_string(),
-            "compliance metadata startup diagnostic failed"
+            startup_exit_code(Err(missing), &mut diagnostic),
+            ExitCode::FAILURE
         );
-        assert_eq!(root_cause(&error), "innermost cause");
         assert_eq!(
-            root_cause(&AppError::MissingEnv {
-                name: "DATABASE_URL"
-            }),
-            "missing environment configuration"
+            startup_exit_code(Ok(()), &mut diagnostic),
+            ExitCode::SUCCESS
         );
+        assert!(diagnostic.is_empty());
     }
 
     #[tokio::test]
