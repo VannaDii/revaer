@@ -14,13 +14,13 @@ html[data-theme="revaer-dark"] {
   --color-base-300: #0B0620;
   --color-base-content: #EDE7F6;
   --color-info: #7B6CFF;
-  --color-info-content: #EDE7F6;
+  --color-info-content: #1A1028;
   --color-success: #4ADE80;
-  --color-success-content: #EDE7F6;
+  --color-success-content: #1A1028;
   --color-warning: #FBBF24;
-  --color-warning-content: #EDE7F6;
+  --color-warning-content: #1A1028;
   --color-error: #F87171;
-  --color-error-content: #EDE7F6;
+  --color-error-content: #1A1028;
   --log-terminal-bg: #000000;
   --log-terminal-fg: var(--color-base-content);
   --log-ansi-black: #000000;
@@ -71,13 +71,13 @@ html[data-theme="revaer-light"] {
   --color-base-300: #E0DAEE;
   --color-base-content: #1A1028;
   --color-info: #6B5BFF;
-  --color-info-content: #1A1028;
+  --color-info-content: #FFFFFF;
   --color-success: #16A34A;
   --color-success-content: #1A1028;
   --color-warning: #D97706;
   --color-warning-content: #1A1028;
   --color-error: #DC2626;
-  --color-error-content: #1A1028;
+  --color-error-content: #FFFFFF;
   --log-terminal-bg: #000000;
   --log-terminal-fg: var(--color-base-100);
   --log-ansi-black: #000000;
@@ -242,6 +242,12 @@ body {
 
 .toast {
   z-index: var(--layer-toast);
+}
+
+/* A ghost button has the page's text colour, but no background of its own
+   until it is pointed at or focused. */
+.alert .btn-ghost:not(:hover, :active, :focus-visible) {
+  color: inherit;
 }
 
 @media (hover: hover) {
