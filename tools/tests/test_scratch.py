@@ -87,5 +87,6 @@ def test_child_temporary_root_survives_command_cleanup(tmp_path: Path) -> None:
 def test_runtime_image_preparation_does_not_require_writable_source() -> None:
     assert uses_test_scratch("ci-qualify")
     assert uses_test_scratch("ui-e2e")
+    assert uses_test_scratch("db-version-test")
     assert not uses_test_scratch("container-runtime")
     assert not uses_test_scratch("container-build")

@@ -116,6 +116,10 @@ def required_check_findings(
             runs(versions, "db-version-test"),
             "Feature Matrix must start the application on the newest and an unsupported PostgreSQL",
         )
+        policy.require(
+            "if" not in versions,
+            "the PostgreSQL version support step must not be conditionally skipped",
+        )
         policy.order(
             feature,
             (

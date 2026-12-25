@@ -478,6 +478,11 @@ def test_single_init_workflow_requires_fixture_gate_and_rejects_migration(fixtur
     findings = required_check_findings(fixture.documents, fixture.contexts, True, single_init=True)
     assert any("initialized application fixtures" in item for item in findings)
     assert any("historical migrations" in item for item in findings)
+    versions = fixture.step("pr", "feature-matrix", "PostgreSQL version support")
+    versions["if"] = "false"
+    findings = required_check_findings(fixture.documents, fixture.contexts, True, single_init=True)
+    assert any("must not be conditionally skipped" in item for item in findings)
+    del versions["if"]
     feature["steps"] = [
         step for step in steps(feature) if step.get("name") != "PostgreSQL version support"
     ]
