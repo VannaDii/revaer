@@ -15,7 +15,9 @@ use tracing::{error, warn};
 use uuid::Uuid;
 
 use crate::app::state::ApiState;
-use crate::http::auth::{AuthContext, extract_setup_token, map_config_error};
+use crate::http::auth::{
+    AuthContext, extract_setup_token, map_config_error, refuse_setup_from_network,
+};
 use crate::http::constants::API_KEY_TTL_DAYS;
 use crate::http::errors::ApiError;
 use crate::models::{SetupCompleteResponse, SetupStartRequest, SetupStartResponse};
@@ -38,6 +40,7 @@ pub(crate) async fn setup_start(
     if app.mode != AppMode::Setup {
         return Err(ApiError::conflict("system already configured"));
     }
+    refuse_setup_from_network(&state)?;
 
     let ttl = payload
         .ttl_seconds

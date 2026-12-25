@@ -53,6 +53,7 @@ pub(crate) async fn require_setup_token(
             "system is not accepting setup requests",
         ));
     }
+    refuse_setup_from_network(&state)?;
 
     let header_value = req
         .headers()
@@ -68,6 +69,19 @@ pub(crate) async fn require_setup_token(
     req.extensions_mut().insert(AuthContext::SetupToken(token));
 
     Ok(next.run(req).await)
+}
+
+/// Setup hands its code to anyone who can reach it, so it is closed while the
+/// server listens on the network. That happens after a factory reset, because
+/// the address stays the same until Revaer is restarted.
+pub(crate) fn refuse_setup_from_network(state: &ApiState) -> Result<(), ApiError> {
+    if state.listens_on_network() {
+        warn!("setup refused while listening on the network; restart Revaer to continue");
+        return Err(ApiError::conflict(
+            "setup is closed while Revaer listens on the network; restart Revaer, then finish setup on the machine it runs on",
+        ));
+    }
+    Ok(())
 }
 
 pub(crate) async fn require_api_key(

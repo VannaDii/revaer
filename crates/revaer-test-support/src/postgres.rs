@@ -148,6 +148,19 @@ impl TestDatabase {
         }
     }
 
+    /// Count every setup code the server ever issued and still holds.
+    ///
+    /// # Errors
+    /// Reports connection and query failures.
+    pub async fn setup_code_count(&self) -> Result<i64> {
+        let mut admin = self.admin_connection().await?;
+        let count = sqlx::query_scalar("SELECT count(*) FROM public.setup_tokens")
+            .fetch_one(&mut admin)
+            .await?;
+        admin.close().await?;
+        Ok(count)
+    }
+
     #[doc = "Connection string that can be passed to `sqlx` or other Postgres clients."]
     #[must_use]
     #[rustfmt::skip]

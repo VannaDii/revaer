@@ -67,6 +67,8 @@ If the first start is interrupted, start Revaer again with the same admin settin
 
 `REVAER_BIND_ADDR` sets the IP address Revaer listens on once setup is finished, and wins over the saved address. `0.0.0.0` means every network address, which a container needs. During setup Revaer listens only on its own machine, and this setting has no effect yet. A value that is not an IP address stops the start.
 
+**After a factory reset, restart Revaer.** Until then it still listens on the network, so it refuses to start or finish setup. After the restart it listens only on its own machine again and setup is open there.
+
 ## When it does not start
 
 The first line in the log starts with "Revaer could not start:" and says what to put right. It never contains a password or an address.

@@ -64,6 +64,7 @@ use crate::openapi::OpenApiDependencies;
 /// Axum router wrapper that hosts the Revaer API services.
 pub struct ApiServer {
     router: Router,
+    state: Arc<ApiState>,
 }
 
 impl ApiServer {
@@ -263,9 +264,9 @@ impl ApiServer {
             .layer(middleware::from_fn(crate::i18n::with_locale))
             .layer(cors_layer)
             .route_layer(layered)
-            .with_state(state);
+            .with_state(Arc::clone(&state));
 
-        Ok(Self { router })
+        Ok(Self { router, state })
     }
 
     #[cfg(test)]
@@ -1197,6 +1198,10 @@ impl ApiServer {
         let listener = TcpListener::bind(addr)
             .await
             .map_err(|source| ApiServerError::Bind { addr, source })?;
+        let listening = listener
+            .local_addr()
+            .map_err(|source| ApiServerError::Serve { source })?;
+        self.state.set_listening_address(listening.ip());
         axum::serve(
             listener,
             self.router
