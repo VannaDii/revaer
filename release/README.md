@@ -100,7 +100,9 @@ an existing stable tag. Both publication paths retain full Git history.
 
 The task writes completion outputs directly to `GITHUB_OUTPUT`. A main run with
 no new release emits `released=false`; chart and image publication then skip.
-Completed releases upload their signed chart as an artifact. Registry jobs
+Chart publication is held until images publish again, so releases carry no chart and
+the registry jobs are skipped. When it is restored, completed releases upload their
+signed chart as an artifact. Registry jobs
 download that exact package, take the verified version/tag from the release
 outputs, and run `rv helm-publish`. They receive registry credentials; signing
 material stays in the packaging job. Stable image publication remains independent

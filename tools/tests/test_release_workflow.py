@@ -55,11 +55,11 @@ def test_publication_eligibility_and_source_outputs_cannot_drift(
         ("build-release", "Upload release artifacts", "with", {"path": "dist"}),
         ("release-dev", "Download release artifacts", "with", {"name": "latest-build"}),
         ("release-dev", "Publish dev release", "id", "unrelated-output"),
-        ("release-dev", "Publish dev release", "env", {"REVAER_ENABLE_HELM_RELEASE_ASSETS": "0"}),
+        ("release-dev", "Publish dev release", "env", {"REVAER_ENABLE_HELM_RELEASE_ASSETS": "1"}),
         ("release-dev", "Upload Helm release assets", "if", "success()"),
         ("publish-release", "Publish stable release", "run", "rv release publish"),
         ("publish-release", "Publish stable release", "env", {"RELEASE_TAG": "v1.0.0"}),
-        ("publish-release", "Upload Helm release assets", "if", "false"),
+        ("publish-release", "Upload Helm release assets", "if", "success()"),
         ("publish-dev-helm", "Download Helm release assets", "with", {"name": "another-chart"}),
         (
             "publish-dev-helm",
@@ -76,6 +76,29 @@ def test_required_release_operations_cannot_be_replaced_or_detached(
 ) -> None:
     named_steps(mapping(mapping(document["jobs"])[job]))[stage][key] = value
     assert release_workflow_findings({PATH: document})
+
+
+def test_no_workflow_publishes_a_chart_without_an_image() -> None:
+    root = Path(__file__).parents[2]
+    conditions = {}
+    for path in sorted((root / ".github/workflows").glob("*.yml")):
+        for name, value in mapping(yaml_document(path.read_text(), path.name)["jobs"]).items():
+            job = mapping(value)
+            for step in steps(job) if "steps" in job else ():
+                if "rv helm-publish" in str(step.get("run", "")):
+                    conditions[path.stem, name] = (job.get("if"), step.get("if"))
+                attaches = mapping(step.get("env")).get("REVAER_ENABLE_HELM_RELEASE_ASSETS")
+                assert attaches in (None, "0"), f"{path.name}: {name} attaches a chart"
+    assert set(conditions) == {
+        ("build-images", "publish-dev-helm"),
+        ("ci", "publish-dev-helm"),
+        ("ci", "publish-release-helm"),
+        ("helm-oci-verify", "verify-helm-oci"),
+    }
+    # The pull request chart follows its image: both need the compliance bundle.
+    _, image = conditions.pop(("build-images", "publish-dev-helm"))
+    assert image == "inputs.final_image_compliance_bundle != ''"
+    assert all("false" in held for held in conditions.values())
 
 
 def test_stable_history_artifact_order_and_registry_signing_ownership(document: Document) -> None:
