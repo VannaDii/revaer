@@ -2,7 +2,9 @@ use std::net::{IpAddr, TcpListener};
 use std::process::Command;
 use std::sync::LazyLock;
 
-use super::{compliance_tests::fixture_metadata, run_app_with_compliance_loader};
+use super::{
+    BootstrapDependencies, compliance_tests::fixture_metadata, run_app_with_compliance_loader,
+};
 use crate::{AppError, AppResult};
 use anyhow::Result;
 use revaer_config::{AppMode, ConfigService, SettingsChangeset, SettingsFacade};
@@ -158,6 +160,75 @@ async fn older_postgres_is_refused_by_startup_and_by_the_schema() -> Result<()> 
             &[],
         )
         .await?;
+    postgres.close()
+}
+
+/// Startup prints the innermost cause and the error's debug form, so neither may
+/// carry any part of the connection string.
+#[tokio::test]
+async fn startup_failures_never_name_the_database_password() -> Result<()> {
+    const PASSWORD: &str = "do-not-print-this";
+    let _guard = bootstrap_test_guard().await;
+    let postgres = start_postgres()?;
+    let mut unsealed = reqwest::Url::parse(postgres.connection_string())?;
+    if unsealed.password().is_none() {
+        unsealed
+            .set_password(Some(PASSWORD))
+            .map_err(|()| anyhow::anyhow!("test database URL takes no password"))?;
+    }
+    let mut unknown_login = unsealed.clone();
+    unknown_login
+        .set_username("revaer_unknown_login")
+        .map_err(|()| anyhow::anyhow!("test database URL takes no login"))?;
+    unknown_login
+        .set_password(Some(PASSWORD))
+        .map_err(|()| anyhow::anyhow!("test database URL takes no password"))?;
+    let hangs_up = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await?;
+    let address = hangs_up.local_addr()?;
+    let hanging_up = tokio::spawn(async move { while hangs_up.accept().await.is_ok() {} });
+
+    for (case, database_url) in [
+        (
+            "an unescaped slash in the password",
+            format!("postgres://owner:{PASSWORD}/rest@127.0.0.1/revaer"),
+        ),
+        (
+            "a port that is not a number",
+            format!("postgres://owner:{PASSWORD}@127.0.0.1:port/revaer"),
+        ),
+        (
+            "a server that hangs up",
+            format!("postgres://owner:{PASSWORD}@{address}/revaer"),
+        ),
+        ("an unknown login", unknown_login.to_string()),
+        ("a database without the schema", unsealed.to_string()),
+    ] {
+        let workspace = tempfile::TempDir::new()?;
+        let error = timeout(
+            BOOTSTRAP_BIND_FAILURE_TIMEOUT,
+            BootstrapDependencies::from_database_url_with_workspace_root(
+                database_url,
+                workspace.path().to_path_buf(),
+                fixture_metadata()?,
+            ),
+        )
+        .await?
+        .err()
+        .ok_or_else(|| anyhow::anyhow!("startup accepted {case}"))?;
+        assert!(matches!(error, AppError::Config { .. }), "{case}");
+        let mut printed = format!("{error:?}");
+        let mut cause: Option<&dyn std::error::Error> = Some(&error);
+        while let Some(current) = cause {
+            printed.push('\n');
+            printed.push_str(&current.to_string());
+            cause = current.source();
+        }
+        for hidden in [PASSWORD, "postgres://"] {
+            assert!(!printed.contains(hidden), "{case} printed {hidden}");
+        }
+        workspace.close()?;
+    }
+    hanging_up.abort();
     postgres.close()
 }
 
