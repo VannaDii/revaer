@@ -83,6 +83,7 @@ def test_source_preparation_preserves_coverage_and_never_deletes_authored_conten
         "tests/support/api/schema.ts",
         "crates/revaer-ui/dist-serve/index.html",
         "crates/revaer-ui/dist/app.wasm",
+        "crates/revaer-ui/daisyui.mjs",
         "tests/test-results/result.json",
         "tests/playwright-report/index.html",
         ".test-tmp/e2e/logs/api.log",

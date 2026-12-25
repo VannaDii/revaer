@@ -85,6 +85,8 @@ An explicitly empty string selects none; omitted options retain the full default
 Tool versions and features always come from `tools/versions.toml`. Unknown names,
 duplicate names and incompatible Python-only selections fail before installation.
 
+Selecting `trunk` also installs the Tailwind program and daisyUI bundle that build the UI stylesheet, under `~/.local/revaer/stylesheet`. Their versions and SHA-256 digests are in `tools/versions.toml`. A download becomes usable only after its digest matches. Before each Trunk start, `rv` checks both digests again, runs the program, and stops unless it reports the pinned version. This matters because Trunk otherwise downloads its own unchecked copy.
+
 On Debian/Ubuntu, `--apt-profile base`, `db`, `coverage`, or `media` installs the
 corresponding native packages through apt. `--apt-packages` accepts an explicit
 whitespace-separated override. Both remain opt-in locally. The typed adapter

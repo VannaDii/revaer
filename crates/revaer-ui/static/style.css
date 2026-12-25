@@ -14,13 +14,13 @@ html[data-theme="revaer-dark"] {
   --color-base-300: #0B0620;
   --color-base-content: #EDE7F6;
   --color-info: #7B6CFF;
-  --color-info-content: #EDE7F6;
+  --color-info-content: #1A1028;
   --color-success: #4ADE80;
-  --color-success-content: #EDE7F6;
+  --color-success-content: #1A1028;
   --color-warning: #FBBF24;
-  --color-warning-content: #EDE7F6;
+  --color-warning-content: #1A1028;
   --color-error: #F87171;
-  --color-error-content: #EDE7F6;
+  --color-error-content: #1A1028;
   --log-terminal-bg: #000000;
   --log-terminal-fg: var(--color-base-content);
   --log-ansi-black: #000000;
@@ -71,13 +71,13 @@ html[data-theme="revaer-light"] {
   --color-base-300: #E0DAEE;
   --color-base-content: #1A1028;
   --color-info: #6B5BFF;
-  --color-info-content: #1A1028;
+  --color-info-content: #FFFFFF;
   --color-success: #16A34A;
   --color-success-content: #1A1028;
   --color-warning: #D97706;
   --color-warning-content: #1A1028;
   --color-error: #DC2626;
-  --color-error-content: #1A1028;
+  --color-error-content: #FFFFFF;
   --log-terminal-bg: #000000;
   --log-terminal-fg: var(--color-base-100);
   --log-ansi-black: #000000;
@@ -133,6 +133,121 @@ html[data-theme="revaer-light"] {
 
 body {
   margin: 0;
+}
+
+/* Page frame: sidebar, top bar and content. Two hidden checkboxes in the shell
+   drive it. "toggle" hides the sidebar on wide screens and opens it as a drawer
+   on narrow ones. "hover" parks it off screen until the pointer reaches the
+   left edge. Whatever floats over the page sits above the top bar (z-50) and
+   below the setup and sign-in overlays (70). */
+:root {
+  --sidebar-width: 16rem;
+  --topbar-height: 4rem;
+  --frame-line: 1px solid var(--color-base-200);
+  --layer-frame-edge: 51;
+  --layer-open-sidebar: 52;
+  --layer-panel: 60;
+  --layer-toast: 61;
+}
+
+#layout-sidebar {
+  position: relative;
+  z-index: 10;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: var(--sidebar-width);
+  height: 100vh;
+  background: var(--layout-sidebar-background);
+  border-inline-end: var(--frame-line);
+  transition: margin 0.3s ease;
+}
+
+#layout-topbar {
+  position: sticky;
+  top: 0;
+  flex: none;
+  height: var(--topbar-height);
+  background: var(--layout-topbar-background);
+  border-bottom: var(--frame-line);
+}
+
+#layout-content {
+  flex-grow: 1;
+  padding: 1.5rem;
+}
+
+#layout-sidebar-hover {
+  position: fixed;
+  inset-block: 0;
+  inset-inline-start: 0;
+  z-index: var(--layer-frame-edge);
+  display: none;
+}
+
+#layout-sidebar-hover-trigger:checked ~ #layout-sidebar-hover {
+  display: block;
+}
+
+#layout-sidebar-toggle-trigger:checked ~ #layout-sidebar,
+#layout-sidebar-hover-trigger:checked ~ #layout-sidebar {
+  margin-inline-start: calc(-1 * var(--sidebar-width));
+}
+
+#layout-sidebar-hover-trigger:checked ~ #layout-sidebar {
+  position: fixed;
+  z-index: var(--layer-open-sidebar);
+}
+
+@media (width >= 64rem) {
+  #layout-sidebar-hover-trigger:checked ~ #layout-sidebar-hover:hover ~ #layout-sidebar,
+  #layout-sidebar-hover-trigger:checked ~ #layout-sidebar:hover {
+    margin-inline-start: 0;
+  }
+}
+
+@media (width < 64rem) {
+  #layout-sidebar {
+    position: fixed;
+    z-index: var(--layer-open-sidebar);
+    margin-inline-start: calc(-1 * var(--sidebar-width));
+  }
+
+  #layout-sidebar-toggle-trigger:checked ~ #layout-sidebar {
+    margin-inline-start: 0;
+  }
+
+  #layout-sidebar-toggle-trigger:checked ~ #layout-sidebar-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: var(--layer-frame-edge);
+    background: color-mix(in oklab, var(--color-base-content) 5%, transparent);
+  }
+}
+
+/* A field with its label above it. daisyUI 5 has no rule for this class. */
+.form-control {
+  display: flex;
+  flex-direction: column;
+}
+
+/* daisyUI's own width for these is 20rem, whatever the space. */
+.form-control > :is(.input, .select, .textarea) {
+  width: 100%;
+}
+
+.drawer-side {
+  z-index: var(--layer-panel);
+}
+
+.toast {
+  z-index: var(--layer-toast);
+}
+
+/* A ghost button has the page's text colour, but no background of its own
+   until it is pointed at or focused. */
+.alert .btn-ghost:not(:hover, :active, :focus-visible) {
+  color: inherit;
 }
 
 @media (hover: hover) {

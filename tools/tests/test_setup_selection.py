@@ -41,20 +41,22 @@ def test_selections_preserve_pins_and_install_only_the_requested_capabilities(
     fs = FileSystem()
     all_tools = native_selection(fs, configured, None, None)
     assert len(all_tools.cargo) == 3
-    assert all_tools.wasm
+    assert all_tools.wasm and all_tools.stylesheet
     assert all_tools.nightly == "nightly-2026-06-13"
     minimal = native_selection(fs, configured, (), ())
     assert minimal.toolchain == all_tools.toolchain
     assert minimal.components == all_tools.components
     assert not minimal.cargo and not minimal.browsers and not minimal.wasm
+    assert not minimal.stylesheet
     assert minimal.nightly is None
     database = native_selection(fs, configured, ("sqlx-cli",), ("firefox",))
     assert database.cargo[0].version == "0.8.6"
     assert database.cargo[0].features == ("postgres",)
     assert database.cargo[0].no_default_features
-    assert not database.wasm and database.nightly is None
+    assert not database.wasm and not database.stylesheet and database.nightly is None
     assert database.browsers == ("firefox",)
-    assert native_selection(fs, configured, ("trunk",), ()).wasm
+    trunk = native_selection(fs, configured, ("trunk",), ())
+    assert trunk.wasm and trunk.stylesheet
     assert native_selection(fs, configured, ("cargo-udeps",), ()).nightly == all_tools.nightly
     assert comma_selection(" sqlx-cli, trunk ") == ("sqlx-cli", "trunk")
     assert comma_selection(" ") == ()

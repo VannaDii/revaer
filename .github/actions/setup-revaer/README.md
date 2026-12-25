@@ -29,7 +29,7 @@ Cargo and browser selections. Each job declares its additional requirements.
 | Input | Meaning |
 | --- | --- |
 | `profile` | `ci` or `python`; passed to the same local setup command. |
-| `cargo-tools` | Comma-separated package names from `tools/versions.toml`. Versions and features remain manifest-owned. |
+| `cargo-tools` | Comma-separated package names from `tools/versions.toml`. `trunk` also installs the pinned stylesheet tools. Versions and features remain manifest-owned. |
 | `browsers` | Comma-separated `chromium`, `firefox`, or `webkit`. CI also installs Playwright's supported OS dependencies. |
 | `apt-profile` | `base`, `db`, `coverage`, or `media`; omitted means no apt installation. The coverage profile includes FFmpeg because the Python tooling suite executes native fixture recipes. |
 | `apt-packages` | Whitespace-separated package names, overriding the predefined apt selection. Architecture/version-qualified names are supported. |

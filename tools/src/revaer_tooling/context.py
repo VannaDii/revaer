@@ -30,6 +30,7 @@ from .external.release import SemanticRelease
 from .external.rust import Cargo, Lychee, Mdbook, MdbookMermaid, Rustup, Trunk
 from .external.serving import Application, Listeners
 from .external.sonar import SonarApi, SonarScanner
+from .external.stylesheet import Stylesheet
 from .filesystem import FileSystem
 from .settings import Settings
 
@@ -90,6 +91,7 @@ class Tools:
     python: Python
     uv: Uv
     trunk: Trunk
+    stylesheet: Stylesheet
     mdbook: Mdbook
     lychee: Lychee
     cargo_audit: ExternalTool

@@ -170,7 +170,7 @@ pub(crate) fn auth_prompt(props: &AuthPromptProps) -> Html {
                     {if let Some(err) = &*error {
                         html! { <p class="text-sm text-error">{err}</p> }
                     } else { html! {} }}
-                    <div class="flex justify-end gap-2">
+                    <div class="flex flex-wrap justify-end gap-2">
                         <button class="btn btn-ghost btn-sm" type="button" onclick={on_dismiss}>
                             {dismiss_label}
                         </button>

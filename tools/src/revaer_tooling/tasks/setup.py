@@ -67,6 +67,8 @@ class Setup(Task):
         if native.nightly:
             context.tools.rustup.install(native.nightly, ())
         install_cargo_tools(context, native, install_environment)
+        if native.stylesheet:
+            context.tools.stylesheet.install()
         if native.browsers:
             context.tools.python.install_browsers(native.browsers, context.options.profile == "ci")
         # A selective CI install must not require unrelated chart, image or docs

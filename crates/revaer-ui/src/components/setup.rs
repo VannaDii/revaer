@@ -134,7 +134,7 @@ pub(crate) fn setup_prompt(props: &SetupPromptProps) -> Html {
                     {if let Some(err) = props.error.as_ref() {
                         html! { <p class="text-sm text-error">{err.clone()}</p> }
                     } else { html! {} }}
-                    <div class="flex justify-end gap-2">
+                    <div class="flex flex-wrap justify-end gap-2">
                         <button
                             class="btn btn-ghost btn-sm"
                             onclick={{
