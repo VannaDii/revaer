@@ -138,11 +138,14 @@ body {
 /* Page frame: sidebar, top bar and content. Two hidden checkboxes in the shell
    drive it. "toggle" hides the sidebar on wide screens and opens it as a drawer
    on narrow ones. "hover" parks it off screen until the pointer reaches the
-   left edge. */
+   left edge. Whatever floats over the page sits above the top bar (z-50) and
+   below the setup and sign-in overlays (70). */
 :root {
   --sidebar-width: 16rem;
   --topbar-height: 4rem;
   --frame-line: 1px solid var(--color-base-200);
+  --layer-frame-edge: 51;
+  --layer-open-sidebar: 52;
 }
 
 #layout-sidebar {
@@ -176,7 +179,7 @@ body {
   position: fixed;
   inset-block: 0;
   inset-inline-start: 0;
-  z-index: 11;
+  z-index: var(--layer-frame-edge);
   display: none;
 }
 
@@ -191,7 +194,7 @@ body {
 
 #layout-sidebar-hover-trigger:checked ~ #layout-sidebar {
   position: fixed;
-  z-index: 12;
+  z-index: var(--layer-open-sidebar);
 }
 
 @media (width >= 64rem) {
@@ -204,7 +207,7 @@ body {
 @media (width < 64rem) {
   #layout-sidebar {
     position: fixed;
-    z-index: 500;
+    z-index: var(--layer-open-sidebar);
     margin-inline-start: calc(-1 * var(--sidebar-width));
   }
 
@@ -215,7 +218,7 @@ body {
   #layout-sidebar-toggle-trigger:checked ~ #layout-sidebar-backdrop {
     position: fixed;
     inset: 0;
-    z-index: 499;
+    z-index: var(--layer-frame-edge);
     background: color-mix(in oklab, var(--color-base-content) 5%, transparent);
   }
 }

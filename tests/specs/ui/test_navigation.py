@@ -65,3 +65,46 @@ def test_settings_tabs(app: AppShell, page: Page) -> None:
     settings.expect_loaded()
     for label in ("Downloads", "Seeding", "Network", "Storage", "Labels", "System"):
         settings.select_tab(label)
+
+
+def test_hover_sidebar_opens_above_the_top_bar(app: AppShell, page: Page) -> None:
+    app.goto("/")
+    sidebar = page.locator("#layout-sidebar")
+    pin = page.get_by_title("Toggle sidebar hover")
+    pin.click()
+    page.mouse.move(800, 400)
+    expect(sidebar).not_to_be_in_viewport()
+    page.mouse.move(1, 400)
+    expect(sidebar).to_be_in_viewport(ratio=1)
+    # The pin button is level with the top bar. This click needs it on top.
+    pin.click()
+    page.mouse.move(800, 400)
+    expect(sidebar).to_be_in_viewport(ratio=1)
+    expect(page.locator("#layout-sidebar-hover-trigger")).not_to_be_checked()
+    sidebar_box = sidebar.bounding_box()
+    topbar_box = page.locator("#layout-topbar").bounding_box()
+    assert sidebar_box is not None and topbar_box is not None
+    assert abs(topbar_box["x"] - sidebar_box["width"]) <= 1
+
+
+def test_sign_in_prompt_covers_the_open_drawer(app: AppShell, page: Page) -> None:
+    # Logging out deletes the API key, which the other scenarios share.
+    page.route(
+        "**/v1/config",
+        lambda route: (
+            route.fulfill(json={}) if route.request.method == "PATCH" else route.continue_()
+        ),
+    )
+    page.set_viewport_size({"width": 390, "height": 844})
+    app.goto("/")
+    sidebar = page.locator("#layout-sidebar")
+    page.locator('#layout-topbar label[for="layout-sidebar-toggle-trigger"]').click()
+    expect(sidebar).to_be_in_viewport(ratio=1)
+    page.get_by_role("button", name="Logout").click()
+    prompt = page.locator(".auth-overlay")
+    expect(prompt).to_be_visible()
+    # Both clicks need the prompt above the drawer and its backdrop.
+    prompt.get_by_role("tab").first.click()
+    prompt.get_by_role("button", name="Dismiss").last.click()
+    expect(prompt).to_be_hidden()
+    expect(sidebar).to_be_in_viewport(ratio=1)

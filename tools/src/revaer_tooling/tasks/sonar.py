@@ -16,6 +16,7 @@ from ..context import Context, TaskResult
 from ..errors import ToolingError
 from ..external.git import ScmArgs
 from ..external.sonar import ScanArgs
+from ..external.stylesheet import BUNDLE
 from ..json_data import JsonObject, array_value, object_value, string_value
 from ..sonar.inputs import (
     NATIVE_SOURCE,
@@ -105,6 +106,7 @@ class SonarPrepareSources(Task):
             "tests/support/api/schema.ts",
             "crates/revaer-ui/dist-serve",
             "crates/revaer-ui/dist",
+            str(BUNDLE),
             "tests/test-results",
             "tests/playwright-report",
             ".test-tmp/e2e/logs",

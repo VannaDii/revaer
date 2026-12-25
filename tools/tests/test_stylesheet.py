@@ -92,6 +92,10 @@ def configured(tmp_path: Path, program: str = GOOD) -> Fixture:
         f">> '{root}/trunk-started'\n"
     )
     trunk.chmod(0o755)
+    # A developer may already have another Tailwind on PATH. Trunk must not find it.
+    other = binaries / "tailwindcss"
+    other.write_text("#!/bin/sh\necho 'tailwindcss v4.3.4'\n")
+    other.chmod(0o755)
     environment = {"PATH": os.pathsep.join((str(binaries), "/usr/bin", "/bin"))}
     downloads = Downloads({"tailwindcss": program, "daisyui": DAISY})
     stylesheet = Stylesheet(
