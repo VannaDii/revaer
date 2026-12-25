@@ -163,6 +163,33 @@ body {
   transition: margin 0.3s ease;
 }
 
+.sidebar-menu .menu-label {
+  color: color-mix(in oklab, var(--color-base-content) 70%, transparent);
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.25rem;
+}
+
+.sidebar-menu .menu-item {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  height: 2rem;
+  padding-inline: 0.625rem;
+  border-radius: var(--radius-field);
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+
+.sidebar-menu .menu-item:hover,
+.sidebar-menu .menu-item.active {
+  background: var(--color-base-200);
+}
+
+.sidebar-menu .menu-item.active {
+  font-weight: 500;
+}
+
 #layout-topbar {
   position: sticky;
   top: 0;
