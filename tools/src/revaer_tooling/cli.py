@@ -55,6 +55,7 @@ from .external.rust import (
 )
 from .external.serving import Application, Listeners
 from .external.sonar import SonarApi, SonarScanner
+from .external.stylesheet import Stylesheet
 from .filesystem import FileSystem
 from .process import ProcessRunner, Redactor, stderr_message
 from .repository import checkout
@@ -432,6 +433,10 @@ def make_context(options: Options) -> Context:
     git = Git(
         "git", runner, root, env, installation_hint="install Git with your system package manager"
     )
+    curl = Curl(environment.get("REVAER_FIXTURE_CURL_BIN") or "curl", runner, root, env)
+    stylesheet = Stylesheet(
+        curl, FileSystem(), host.home / ".local/revaer/stylesheet", host.system, host.machine
+    )
     tools = Tools(
         lifecycle_docker=LifecycleDocker("docker", runner, root, env),
         proof_databases=ProofDatabase(
@@ -444,7 +449,7 @@ def make_context(options: Options) -> Context:
         processes=ProcessManager(
             root, os.getpid(), host.uid, time.monotonic, lambda: secrets.token_hex(32)
         ),
-        curl=Curl(environment.get("REVAER_FIXTURE_CURL_BIN") or "curl", runner, root, env),
+        curl=curl,
         ffmpeg=Ffmpeg("ffmpeg", runner, root, env),
         ffprobe=Ffprobe(
             "docker"
@@ -494,7 +499,8 @@ def make_context(options: Options) -> Context:
         github=GitHub("gh", runner, root, env, installation_hint="install the GitHub CLI"),
         python=Python(sys.executable, runner, root, env),
         uv=uv,
-        trunk=Trunk("trunk", runner, root, env),
+        trunk=Trunk("trunk", runner, root, env, stylesheet),
+        stylesheet=stylesheet,
         mdbook=Mdbook("mdbook", runner, root, env),
         lychee=Lychee("lychee", runner, root, env),
         cargo_audit=ExternalTool("cargo-audit", runner, root, env),

@@ -1,10 +1,12 @@
 """Native Cargo and Trunk actually serve from the typed development adapters."""
 
 import os
+import platform
 import secrets
 import shutil
 import socket
 import subprocess
+import sys
 import time
 from pathlib import Path
 from urllib.error import URLError
@@ -12,8 +14,11 @@ from urllib.request import urlopen
 
 import pytest
 from revaer_tooling.development.processes import ProcessIdentity, ProcessManager
+from revaer_tooling.external.curl import Curl
 from revaer_tooling.external.rust import Cargo, DevelopmentArgs, Trunk
 from revaer_tooling.external.serving import Listeners
+from revaer_tooling.external.stylesheet import Stylesheet
+from revaer_tooling.filesystem import FileSystem
 from revaer_tooling.process import ProcessRunner, RunningProcess
 
 
@@ -116,7 +121,16 @@ def test_trunk_development_serves_real_html_and_stops(tmp_path: Path) -> None:
     environment = {**os.environ}
     log = tmp_path / "trunk.log"
     token = processes.token()
-    running = Trunk("trunk", runner, tmp_path, environment).development(
+    (tmp_path / "tools").mkdir()
+    shutil.copy(source / "tools/versions.toml", tmp_path / "tools/versions.toml")
+    stylesheet = Stylesheet(
+        Curl("curl", runner, tmp_path, environment),
+        FileSystem(),
+        Path.home() / ".local/revaer/stylesheet",
+        sys.platform,
+        platform.machine(),
+    )
+    running = Trunk("trunk", runner, tmp_path, environment, stylesheet).development(
         DevelopmentArgs("postgres://fixture.invalid/development", "info", log, token)
     )
     identity = record(processes, running, token)

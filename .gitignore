@@ -9,6 +9,8 @@
 .server_root/
 dist
 dist-serve
+# Verified daisyUI bundle placed by rv before each Trunk start.
+/crates/revaer-ui/daisyui.mjs
 /book
 docs/book
 /deploy

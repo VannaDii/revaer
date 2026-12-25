@@ -59,4 +59,4 @@ Settings tabs are grouped into: Downloads, Seeding, Network, Storage, Labels, an
 
 - Crate: `crates/revaer-ui` (Yew + wasm).
 - Commands: `just ui-serve` to preview, `just ui-build` for release builds.
-- Assets: `static/style.css` holds palette/breakpoints; `index.html` + `Trunk.toml` bootstrap trunk.
+- Assets: `tailwind.css` is the source of the built stylesheet; `static/style.css` holds palette/breakpoints and the page frame; `index.html` + `Trunk.toml` bootstrap trunk.

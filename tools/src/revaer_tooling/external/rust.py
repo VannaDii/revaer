@@ -9,9 +9,10 @@ from pathlib import Path
 
 from ..errors import ToolingError
 from ..images.model import ARCHITECTURES
-from ..process import Completed, Invocation, RunningProcess
+from ..process import Completed, Invocation, Runner, RunningProcess
 from .base import ExternalTool
 from .serving import ServingExecutable, ServingKind, select_executable
+from .stylesheet import Stylesheet
 
 
 class CargoOperation(StrEnum):
@@ -487,6 +488,17 @@ class TrunkServeArgs:
 
 
 class Trunk(ExternalTool):
+    def __init__(
+        self,
+        name: str,
+        runner: Runner,
+        root: Path,
+        environment: Mapping[str, str],
+        stylesheet: Stylesheet,
+    ) -> None:
+        super().__init__(name, runner, root, environment)
+        self.stylesheet = stylesheet
+
     def development(self, args: DevelopmentArgs) -> RunningProcess:
         return self.runner.start(
             Invocation(
@@ -494,6 +506,7 @@ class Trunk(ExternalTool):
                 self.root / "crates/revaer-ui",
                 {
                     **self.environment,
+                    **self.stylesheet.prepare(),
                     "NO_COLOR": "true",
                     "DATABASE_URL": args.database_url,
                     "RUST_LOG": args.rust_log,
@@ -509,21 +522,28 @@ class Trunk(ExternalTool):
             Invocation(
                 (str(self.locate()), "serve", "--dist", "dist-serve", "--port", str(args.port)),
                 self.root / "crates/revaer-ui",
-                {**self.environment, "NO_COLOR": "true", "REVAER_UI_API_BASE_URL": args.api_url},
+                {
+                    **self.environment,
+                    **self.stylesheet.prepare(),
+                    "NO_COLOR": "true",
+                    "REVAER_UI_API_BASE_URL": args.api_url,
+                },
                 log_path=args.log_path,
             )
         )
 
     def build(self) -> Completed:
         return self._invoke(
-            ("build", "--release"), cwd=self.root / "crates/revaer-ui", env={"NO_COLOR": "true"}
+            ("build", "--release"),
+            cwd=self.root / "crates/revaer-ui",
+            env={**self.stylesheet.prepare(), "NO_COLOR": "true"},
         )
 
     def serve(self, open_browser: bool = False) -> Completed:
         return self._invoke(
             ("serve", "--dist", "dist-serve", *(("--open",) if open_browser else ())),
             cwd=self.root / "crates/revaer-ui",
-            env={"NO_COLOR": "true"},
+            env={**self.stylesheet.prepare(), "NO_COLOR": "true"},
         )
 
 

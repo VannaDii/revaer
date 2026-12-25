@@ -150,7 +150,7 @@
 ## 1) UX constraints and source-of-truth rules
 
 -   [x] Do not keep the Nexus vendor package, or run executable vendor HTML/Node tooling, in-tree.
--   [x] Treat static/nexus as the runtime asset kit (compiled CSS, images, client-side JS).
+-   [x] Build the stylesheet from `crates/revaer-ui/tailwind.css` with the pinned Tailwind program and daisyUI bundle; `static/nexus` only supplies dashboard images.
 -   [x] Use DaisyUI Blueprint MCP as the canonical reference for DaisyUI v5 component patterns, variants, accessibility, and form layout; if Nexus markup differs, Nexus wins for visual parity unless intentionally standardizing.
 -   [x] Translation bundle surfaces missing keys (no default/fallback strings).
 -   [x] Every i18n key referenced in the UI has an English value (no raw keys shown).
@@ -363,7 +363,7 @@
 ## 15) Not in scope guardrails
 
 -   [x] Do not implement qBittorrent compatibility endpoints.
--   [x] Do not add node/npm/vite/tailwind build steps.
+-   [x] Do not add node/npm/vite build steps. The stylesheet uses the pinned standalone Tailwind program, run by Trunk.
 -   [x] Do not add fake UI controls for settings that cannot be persisted via existing endpoints.
 
 ## 16) Hardline dashboard rebuild (Nexus + DaisyUI)

@@ -57,6 +57,7 @@ class NativeSetup:
     cargo: tuple[CargoInstallArgs, ...]
     browsers: tuple[str, ...]
     wasm: bool
+    stylesheet: bool
     nightly: str | None
 
 
@@ -107,6 +108,8 @@ def native_selection(
         packages,
         engines,
         cargo_tools is None or "trunk" in selected,
+        # Trunk builds the UI stylesheet, so it needs Tailwind and daisyUI too.
+        "trunk" in selected,
         pins["rust"]["udeps_toolchain"]
         if cargo_tools is None or "cargo-udeps" in selected
         else None,

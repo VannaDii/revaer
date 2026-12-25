@@ -25,7 +25,7 @@ install a second watcher through Cargo.
 
 1. Acquire the checkout's development lock and check for a recovery receipt.
 2. Check API port **7070** and UI port **8080** before changing the database.
-3. Verify Trunk, ensure the Wasm target and synchronize generated UI assets.
+3. Verify Trunk, ensure the Wasm target and synchronize generated UI assets. The stylesheet tools are verified when Trunk starts.
 4. Prepare the selected database using the shared ownership and migration code.
 5. Start `cargo run --locked --package revaer-app` and `trunk serve --dist dist-serve`.
 6. Check that each listener belongs to its recorded process session.

@@ -1,0 +1,23 @@
+/* Source of the UI stylesheet. Trunk builds it with the Tailwind program and
+   daisyUI bundle that rv verifies against tools/versions.toml. */
+@import url("https://fonts.googleapis.com/css2?family=Inclusive+Sans:wght@400;500;600;700;800;900;1000&display=swap");
+@import "tailwindcss" source(none);
+
+@source "./src/**/*.rs";
+
+/* The components assemble these class names at run time, so the scan above
+   cannot see them. tools/tests/test_stylesheet.py checks this list against the
+   colours, sizes and prefixes in src. */
+@source inline("alert-{info,success,warning,error}");
+@source inline("{badge,btn,input,progress,select,text,textarea}-{primary,secondary,accent,neutral,info,success,warning,error}");
+@source inline("{badge,btn,input,loading,select,textarea}-{xs,sm,md,lg}");
+@source inline("size-{3,3.5,4,4.5,5}");
+
+/* Revaer's own light and dark colours are in static/style.css. */
+@plugin "./daisyui.mjs" {
+  themes: false;
+}
+
+@theme {
+  --font-sans: "Inclusive Sans", sans-serif;
+}
