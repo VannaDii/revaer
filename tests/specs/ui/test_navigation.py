@@ -1,7 +1,9 @@
 """Overview routes, sidebar navigation and icon-only topbar controls."""
 
 import re
+from itertools import pairwise
 
+import pytest
 from playwright.sync_api import Page, expect
 
 from tests.pages.app_shell import AppShell
@@ -110,3 +112,57 @@ def test_sign_in_prompt_covers_the_open_drawer(app: AppShell, page: Page) -> Non
     prompt.get_by_role("button", name="Dismiss").last.click()
     expect(prompt).to_be_hidden()
     expect(sidebar).to_be_in_viewport(ratio=1)
+
+
+@pytest.mark.parametrize(
+    ("theme", "highlight"),
+    (("revaer-dark", "rgb(20, 8, 46)"), ("revaer-light", "rgb(236, 232, 245)")),
+)
+def test_sidebar_menu_marks_the_current_page(
+    app: AppShell, page: Page, theme: str, highlight: str
+) -> None:
+    plain = "rgba(0, 0, 0, 0)"
+    routes = ("/", "/indexers", "/search", "/media", "/torrents", "/settings")
+    items = page.locator("#layout-sidebar .menu-item")
+
+    def expect_marked(route: str) -> None:
+        expect(items).to_have_count(len(routes))
+        for index, path in enumerate(routes):
+            item = items.nth(index)
+            expect(item).to_have_attribute("href", path)
+            expect(item).to_have_css("background-color", highlight if path == route else plain)
+            expect(item).to_have_css("font-weight", "500" if path == route else "400")
+
+    app.goto("/")
+    root = page.locator("html")
+    if root.get_attribute("data-theme") != theme:
+        page.get_by_role("button", name="Toggle Theme").click()
+    for route in routes:
+        app.goto(route)
+        expect(root).to_have_attribute("data-theme", theme)
+        heading = page.locator("#layout-sidebar .menu-label")
+        expect(heading).to_have_css("font-size", "14px")
+        expect(heading).to_have_css("font-weight", "500")
+        page.mouse.move(800, 400)
+        expect_marked(route)
+        for item in items.all():
+            row, icon = item.bounding_box(), item.locator("svg").bounding_box()
+            name = item.locator(".sidebar-nav__label").bounding_box()
+            assert row is not None and icon is not None and name is not None
+            assert abs(row["height"] - 32) <= 1
+            assert abs(icon["y"] + icon["height"] / 2 - (name["y"] + name["height"] / 2)) <= 1
+            assert row["x"] + 9 <= icon["x"] < icon["x"] + icon["width"] < name["x"]
+    # The last page is Settings, so the first item is plain until it is hovered.
+    items.first.hover()
+    expect(items.first).to_have_css("background-color", highlight)
+    page.mouse.move(800, 400)
+    expect_marked("/settings")
+
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.locator('#layout-topbar label[for="layout-sidebar-toggle-trigger"]').click()
+    expect(page.locator("#layout-sidebar")).to_be_in_viewport(ratio=1)
+    expect_marked("/settings")
+    rows = [item.bounding_box() for item in items.all()]
+    tops = [row["y"] for row in rows if row is not None]
+    assert len(tops) == len(routes)
+    assert all(abs(lower - upper - 34) <= 1 for upper, lower in pairwise(tops))
